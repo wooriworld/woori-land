@@ -1,4 +1,4 @@
-type Rgb = readonly [r: number, g: number, b: number];
+export type Rgb = readonly [r: number, g: number, b: number];
 
 export interface Daylight {
   skyTop: Rgb;

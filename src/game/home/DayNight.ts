@@ -1,6 +1,7 @@
-import { BlendModes, Display, type GameObjects, type Scene, type Textures } from 'phaser';
+import { BlendModes, type Scene, type Textures } from 'phaser';
 import { DOT, PixelPen, type Point } from '../PixelPen';
-import { getDaylight, mixColor, overcast, type Daylight } from './daylight';
+import { getDaylight, mixColor, overcast, type Daylight, type Rgb } from './daylight';
+import { addLamp, drawLamp, lampStrength } from './lamp';
 import { MAP_HEIGHT, MAP_WIDTH } from './structure';
 import { CLEAR, type Weather } from './weather';
 import { WINDOWS } from './windows';
@@ -33,54 +34,82 @@ const STARS: readonly Point[] = [
   [1440, 150],
 ];
 
-/** 실제 한국 시각에 맞춰 창밖 하늘과 집안 밝기를 바꾼다 */
+/** 실제 한국 시각과 조명에 맞춰 창밖 하늘과 집안 밝기를 바꾼다 */
 export class DayNight {
   private readonly sky: Textures.CanvasTexture;
-  private readonly ambient: GameObjects.Rectangle;
+  /** 맵 전체에 곱해지는 빛 */
+  private readonly light: Textures.CanvasTexture;
   private refreshedAt = 0;
   private weather: Weather = CLEAR;
+  private lampOn = false;
 
   constructor(scene: Scene) {
-    const key = 'home-sky';
-    const width = Math.round(MAP_WIDTH / DOT);
-    const height = Math.round(MAP_HEIGHT / DOT);
-    if (scene.textures.exists(key)) scene.textures.remove(key);
-    const sky = scene.textures.createCanvas(key, width, height);
-    if (!sky) throw new Error('하늘 텍스처를 만들 수 없습니다');
-    this.sky = sky;
-
-    scene.add.image(0, 0, key).setOrigin(0, 0).setDepth(SKY_DEPTH);
-    this.ambient = scene.add
-      .rectangle(0, 0, width, height, 0xffffff)
+    this.sky = createLayer(scene, 'home-sky');
+    this.light = createLayer(scene, 'home-light');
+    scene.add.image(0, 0, this.sky).setOrigin(0, 0).setDepth(SKY_DEPTH);
+    scene.add
+      .image(0, 0, this.light)
       .setOrigin(0, 0)
       .setDepth(AMBIENT_DEPTH)
       .setBlendMode(BlendModes.MULTIPLY);
   }
 
   /** 씬의 update 에서 매 프레임 호출한다 */
-  refresh(weather: Weather) {
+  refresh(weather: Weather, lampOn: boolean) {
     const now = Date.now();
     const isFresh = Math.abs(now - this.refreshedAt) < REFRESH_INTERVAL;
-    if (isFresh && weather === this.weather) return;
+    if (isFresh && weather === this.weather && lampOn === this.lampOn) return;
     this.refreshedAt = now;
     this.weather = weather;
+    this.lampOn = lampOn;
 
     const clear = getDaylight(now);
     const light = weather.kind === 'clear' ? clear : overcast(clear, weather.kind);
-    this.ambient.setFillStyle(Display.Color.GetColor(...light.ambient));
-    drawSky(new PixelPen(this.sky.context), light);
+    const lit = lampOn ? addLamp(light.ambient) : light.ambient;
+
+    const pen = new PixelPen(this.light.context);
+    pen.rect(0, 0, MAP_WIDTH, MAP_HEIGHT, toCss(light.ambient));
+    if (lampOn) drawLamp(pen, (strength) => toCss(mixColor(light.ambient, lit, strength)));
+    this.light.refresh();
+
+    drawSky(new PixelPen(this.sky.context), light, lit);
     this.sky.refresh();
   }
 }
 
-function drawSky(p: PixelPen, { skyTop, skyBottom, shine, stars }: Daylight) {
+const toCss = (color: Rgb) => `rgb(${color.join()})`;
+
+const mapColor = (color: Rgb, map: (value: number, index: number) => number): Rgb => [
+  Math.round(map(color[0], 0)),
+  Math.round(map(color[1], 1)),
+  Math.round(map(color[2], 2)),
+];
+
+function createLayer(scene: Scene, key: string) {
+  if (scene.textures.exists(key)) scene.textures.remove(key);
+  const texture = scene.textures.createCanvas(
+    key,
+    Math.round(MAP_WIDTH / DOT),
+    Math.round(MAP_HEIGHT / DOT),
+  );
+  if (!texture) throw new Error(`텍스처를 만들 수 없습니다: ${key}`);
+  return texture;
+}
+
+function drawSky(p: PixelPen, { skyTop, skyBottom, shine, stars, ambient }: Daylight, lit: Rgb) {
+  // 조명은 바깥 하늘까지 밝히지 않으므로 나중에 곱해질 조명만큼 미리 덜어 낸다
+  const unlit = (color: Rgb, x: number, y: number) => {
+    const local = mixColor(ambient, lit, lampStrength(x, y));
+    return mapColor(color, (value, i) => (value * ambient[i]!) / local[i]!);
+  };
+
   for (const { bounds, panes } of WINDOWS) {
     const [, top, , bottom] = bounds;
     for (const { area, bands } of panes) {
       const [x1, y1, x2, y2] = area;
       for (let y = y1; y < y2; y += DOT) {
         const color = mixColor(skyTop, skyBottom, (y - top) / (bottom - top));
-        p.rect(x1, y, x2, y + DOT, `rgb(${color.join()})`);
+        p.rect(x1, y, x2, y + DOT, toCss(unlit(color, (x1 + x2) / 2, y)));
       }
       p.shine(x1, y1, x2, y2, bands, `rgba(255, 255, 255, ${shine})`);
     }

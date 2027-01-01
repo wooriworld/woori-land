@@ -17,6 +17,7 @@ const walkKey = (facing: Facing) => `player-walk-${facing}`;
 export class Player extends GameObjects.Sprite {
   private path: Position[] = [];
   private facing: Facing = 'down';
+  private onArrive: (() => void) | undefined;
 
   constructor(
     scene: Scene,
@@ -42,10 +43,19 @@ export class Player extends GameObjects.Sprite {
     }
   }
 
-  walkTo(target: Position) {
+  /** onArrive 는 도착했을 때 한 번 불린다. 도중에 다른 곳으로 가면 불리지 않는다 */
+  walkTo(target: Position, onArrive?: () => void) {
     this.path = this.navigator.findPath(this, target);
+    this.onArrive = onArrive;
     if (this.path.length) this.faceNext();
-    else this.stand();
+    else this.arrive();
+  }
+
+  /** 제자리에서 오른쪽을 바라본다 */
+  faceRight() {
+    this.facing = 'side';
+    this.setFlipX(false);
+    this.stand();
   }
 
   isInside([x1, y1, x2, y2]: Area, margin = 0, { x, y }: Position = this) {
@@ -91,7 +101,14 @@ export class Player extends GameObjects.Sprite {
     }
 
     this.setDepth(this.y);
-    if (!next) this.stand();
+    if (!next) this.arrive();
+  }
+
+  private arrive() {
+    this.stand();
+    const onArrive = this.onArrive;
+    this.onArrive = undefined;
+    onArrive?.();
   }
 
   /** 다음 지점을 바라보며 걷는다 */
