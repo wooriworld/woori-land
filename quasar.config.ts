@@ -3,7 +3,7 @@
 
 import { defineConfig } from '#q-app';
 
-export default defineConfig((/* ctx */) => {
+export default defineConfig((ctx) => {
   return {
     // https://v2.quasar.dev/quasar-cli-vite/prefetch-feature
     // preFetch: true,
@@ -48,7 +48,8 @@ export default defineConfig((/* ctx */) => {
       vueRouterMode: 'hash', // available values: 'hash', 'history'
       // vueRouterBase,
 
-      // publicPath: '/',
+      // GitHub Pages 는 /저장소이름/ 아래에서 서비스된다
+      publicPath: ctx.prod ? '/woori-land/' : '/',
       // define: {},
       // defineEnv: {}
       // ignorePublicFolder: true,
