@@ -44,6 +44,25 @@ export class PixelPen {
     this.rect(x1 + DOT, y1 + DOT, x2 - DOT, y2 - DOT, fill);
   }
 
+  /** 뒤가 비쳐 보이도록 뚫는다 */
+  hole(x1: number, y1: number, x2: number, y2: number) {
+    const x = snap(x1);
+    const y = snap(y1);
+    this.ctx.clearRect(x - this.ox, y - this.oy, snap(x2) - x, snap(y2) - y);
+  }
+
+  /** draw 가 그리는 것을 영역 안으로 제한한다 */
+  clip(x1: number, y1: number, x2: number, y2: number, draw: () => void) {
+    const x = snap(x1);
+    const y = snap(y1);
+    this.ctx.save();
+    this.ctx.beginPath();
+    this.ctx.rect(x - this.ox, y - this.oy, snap(x2) - x, snap(y2) - y);
+    this.ctx.clip();
+    draw();
+    this.ctx.restore();
+  }
+
   /** 1도트 두께의 사각 테두리 */
   frame(x1: number, y1: number, x2: number, y2: number, color: string) {
     this.rect(x1, y1, x2, y1 + DOT, color);

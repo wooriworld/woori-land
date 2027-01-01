@@ -2,11 +2,14 @@ import { Input, Scene } from 'phaser';
 import type { Area } from '../Navigator';
 import { DOT, PixelPen } from '../PixelPen';
 import { Player } from '../player/Player';
+import { DayNight } from './DayNight';
 import { Door } from './Door';
 import { DOOR_STEPS, DOORS } from './doors';
 import { FURNITURE } from './furniture';
 import { drawStructure, MAP_HEIGHT, MAP_WIDTH } from './structure';
+import { Precipitation } from './Precipitation';
 import { createHomeNavigator, toDots } from './walkArea';
+import { SeoulWeather } from './weather';
 
 /** 도트 1px 을 캔버스 몇 px 로 그릴지. 화면 크기에 맞춰 줄여도 도트가 고르게 보이도록 크게 그린다 */
 const ZOOM = 4;
@@ -20,6 +23,9 @@ const START = { x: 560 / DOT, y: 700 / DOT };
 export class HomeScene extends Scene {
   private player!: Player;
   private doors: Door[] = [];
+  private dayNight!: DayNight;
+  private precipitation!: Precipitation;
+  private readonly weather = new SeoulWeather();
 
   constructor() {
     super('home');
@@ -47,13 +53,18 @@ export class HomeScene extends Scene {
       return new Door(this, x, y, steps, toDots(passage)).setName(name).setDepth(base / DOT);
     });
 
+    this.dayNight = new DayNight(this);
+    this.precipitation = new Precipitation(this);
     this.player = new Player(this, createHomeNavigator(), START);
     this.input.on(Input.Events.POINTER_DOWN, (pointer: Input.Pointer) => {
       this.player.walkTo(this.cameras.main.getWorldPoint(pointer.x, pointer.y));
     });
   }
 
-  override update(_time: number, delta: number) {
+  override update(time: number, delta: number) {
+    this.weather.poll();
+    this.dayNight.refresh(this.weather.current);
+    this.precipitation.update(time, this.weather.current);
     for (const door of this.doors) door.react(this.player, delta);
     // 문이 다 열릴 때까지 문 앞에서 기다린다
     if (!this.doors.some((door) => door.isBlocking(this.player))) this.player.walk(delta);

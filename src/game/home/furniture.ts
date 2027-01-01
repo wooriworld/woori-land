@@ -9,7 +9,6 @@ export interface FurnitureDef {
   draw: (p: PixelPen) => void;
 }
 
-const SKY = '#a3d3e4';
 const FRAME = '#a2a3b0';
 
 export const FURNITURE: readonly FurnitureDef[] = [
@@ -26,24 +25,11 @@ export const FURNITURE: readonly FurnitureDef[] = [
         [235, 450],
         [470, 685],
       ] as const) {
-        p.box(x1, 115, x2, 225, SKY, FRAME);
+        drawPane(p, x1, 115, x2, 225);
         p.box(x1, 220, x2, 245, '#fbfbfb', FRAME);
         p.rect(x1 + 5, 232, x2 - 5, 240, '#dfe0e0');
-        p.box(x1, 240, x2, 295, SKY, FRAME);
+        drawPane(p, x1, 240, x2, 295);
       }
-      p.shine(240, 120, 445, 220, [
-        [255, 20],
-        [300, 50],
-      ]);
-      p.shine(240, 245, 445, 290, [[240, 35]]);
-      p.shine(475, 120, 680, 220, [
-        [555, 25],
-        [590, 15],
-      ]);
-      p.shine(475, 245, 680, 290, [
-        [485, 20],
-        [525, 15],
-      ]);
       p.rect(450, 120, 470, 300, FRAME);
       p.rect(455, 115, 465, 300, '#fbfbfb');
     },
@@ -223,10 +209,8 @@ export const FURNITURE: readonly FurnitureDef[] = [
     draw(p) {
       p.rect(1130, 275, 1505, 282, '#e6d8bd');
       p.box(1110, 115, 1520, 275, '#f4f6f8', FRAME);
-      p.box(1115, 115, 1312, 230, SKY, FRAME);
-      p.box(1325, 115, 1515, 230, SKY, FRAME);
-      p.shine(1120, 120, 1307, 225, [[1125, 70]]);
-      p.shine(1330, 120, 1510, 225, [[1390, 30]]);
+      drawPane(p, 1115, 115, 1312, 230);
+      drawPane(p, 1325, 115, 1515, 230);
       p.rect(1110, 242, 1520, 247, FRAME);
       p.rect(1115, 260, 1515, 268, '#dfe4e9');
       // 커튼 봉
@@ -741,6 +725,12 @@ export const FURNITURE: readonly FurnitureDef[] = [
     },
   },
 ];
+
+/** 유리 한 장. 뚫린 자리로 뒤에 있는 하늘(DayNight)이 보인다 */
+function drawPane(p: PixelPen, x1: number, y1: number, x2: number, y2: number) {
+  p.frame(x1, y1, x2, y2, FRAME);
+  p.hole(x1 + 5, y1 + 5, x2 - 5, y2 - 5);
+}
 
 /** 묶어 둔 커튼 한 짝. 오른쪽 짝은 mirror 로 x 좌표를 뒤집어 그린다 */
 function drawCurtain(p: PixelPen, mirror: (x: number) => number) {
