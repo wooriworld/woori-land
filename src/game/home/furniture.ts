@@ -217,12 +217,6 @@ export const FURNITURE: readonly FurnitureDef[] = [
 
   // ── 침실 ──────────────────────────────────────────────
   {
-    name: 'bedroom-door',
-    bounds: [840, 670, 900, 855],
-    base: 0,
-    draw: (p) => drawSideDoor(p, 842, 672, 898, 852),
-  },
-  {
     name: 'bedroom-window',
     bounds: [1055, 90, 1575, 310],
     base: 0,
@@ -327,23 +321,6 @@ export const FURNITURE: readonly FurnitureDef[] = [
 
   // ── 욕실 ──────────────────────────────────────────────
   {
-    name: 'bathroom-door',
-    bounds: [325, 1015, 510, 1215],
-    draw(p) {
-      p.rect(333, 1035, 505, 1210, '#7a4a38');
-      p.rect(338, 1045, 345, 1205, '#a5765a');
-      p.rect(495, 1045, 500, 1205, '#c08a66');
-      p.box(347, 1025, 493, 1212, '#a5633c', '#5f3324');
-      p.rect(352, 1028, 488, 1038, '#ee8c42');
-      p.rect(352, 1040, 488, 1045, '#5f3324');
-      p.rect(352, 1045, 488, 1050, '#b8744a');
-      p.rect(480, 1050, 488, 1205, '#975634');
-      p.box(362, 1118, 373, 1143, '#f4f7fa', '#2c5c9e');
-      p.box(377, 1130, 398, 1143, '#f4f7fa', '#2c5c9e');
-      p.rect(493, 1185, 498, 1207, '#f0d63c');
-    },
-  },
-  {
     name: 'paper-holder',
     bounds: [240, 1105, 320, 1180],
     base: 0,
@@ -433,6 +410,7 @@ export const FURNITURE: readonly FurnitureDef[] = [
   {
     name: 'kitchen-counter',
     bounds: [565, 1015, 840, 1565],
+    base: 1020, // 안쪽 모서리에 선 캐릭터를 가리지 않도록 윗변 기준
     draw(p) {
       const top = '#f0ddd0';
       const line = '#6c7f92';
@@ -460,7 +438,7 @@ export const FURNITURE: readonly FurnitureDef[] = [
   {
     name: 'kitchen-sink',
     bounds: [575, 1235, 700, 1370],
-    base: 1566,
+    base: 1021,
     draw(p) {
       const blue = '#3c6aa3';
       p.box(580, 1242, 690, 1363, '#c3ccd8', blue, true);
@@ -480,7 +458,7 @@ export const FURNITURE: readonly FurnitureDef[] = [
   {
     name: 'dishwasher',
     bounds: [575, 1368, 695, 1530],
-    base: 1566,
+    base: 1021,
     draw(p) {
       const blue = '#3c6aa3';
       p.box(580, 1373, 678, 1522, '#d6dadd', blue);
@@ -501,7 +479,7 @@ export const FURNITURE: readonly FurnitureDef[] = [
   {
     name: 'cooktop',
     bounds: [705, 1455, 830, 1535],
-    base: 1566,
+    base: 1021,
     draw(p) {
       p.box(710, 1460, 820, 1530, '#2b2d2b', '#131413', true);
       p.rect(715, 1465, 815, 1470, '#3c3f3c');
@@ -537,12 +515,6 @@ export const FURNITURE: readonly FurnitureDef[] = [
   },
 
   // ── 드레스룸 ──────────────────────────────────────────
-  {
-    name: 'dressing-door',
-    bounds: [1005, 960, 1075, 1145],
-    base: 0,
-    draw: (p) => drawSideDoor(p, 1012, 965, 1068, 1140),
-  },
   {
     name: 'standing-mirror',
     bounds: [1070, 1035, 1175, 1285],
@@ -674,55 +646,6 @@ export const FURNITURE: readonly FurnitureDef[] = [
 
   // ── 베란다 ────────────────────────────────────────────
   {
-    name: 'veranda-glass-door',
-    bounds: [1100, 1555, 1455, 1775],
-    draw(p) {
-      const line = '#6f8bab';
-      p.rect(1110, 1565, 1445, 1765, '#b9b783');
-      // 유리 너머로 비치는 마루
-      for (let x = 1145, i = 0; x < 1440; x += 38, i++) {
-        p.rect(x, 1580, x + 5, 1745, '#a08a72');
-        for (let y = 1600 + (i % 2) * 40; y < 1745; y += 80) p.rect(x, y, x + 38, y + 5, '#a08a72');
-      }
-      const reflection = '#d3d4c6';
-      p.shine(
-        1125,
-        1580,
-        1275,
-        1745,
-        [
-          [1150, 12],
-          [1180, 22],
-        ],
-        reflection,
-      );
-      p.shine(
-        1295,
-        1580,
-        1430,
-        1745,
-        [
-          [1255, 22],
-          [1295, 22],
-        ],
-        reflection,
-      );
-      for (const [x1, x2] of [
-        [1120, 1280],
-        [1290, 1435],
-      ] as const) {
-        p.box(x1, 1563, x2, 1582, '#f4f6f6', line);
-        p.box(x1, 1745, x2, 1770, '#eef1f0', line);
-      }
-      for (const x of [1107, 1275, 1430]) {
-        p.box(x, 1558, x + 20, 1770, '#f4f6f6', line);
-        p.rect(x + 5, 1570, x + 15, 1575, line);
-        p.rect(x + 10, 1578, x + 15, 1763, '#dbe2e4');
-      }
-      p.box(1265, 1660, 1277, 1690, '#e9f2f8', line);
-    },
-  },
-  {
     name: 'storage-rack',
     bounds: [900, 1625, 1105, 1885],
     draw(p) {
@@ -818,16 +741,6 @@ export const FURNITURE: readonly FurnitureDef[] = [
     },
   },
 ];
-
-/** 좌우 벽에 난 나무문을 위에서 비스듬히 본 모습 */
-function drawSideDoor(p: PixelPen, x1: number, y1: number, x2: number, y2: number) {
-  p.box(x1, y1, x2, y2, '#8d4f32', '#5b2b22');
-  p.rect(x1 + 12, y1 + 5, x2 - 12, y2 - 5, '#b98a46');
-  p.rect(x1 + 15, y1 + 12, x1 + 22, y2 - 30, '#d3a85c');
-  p.rect(x1 + 30, y1 + 30, x1 + 35, y2 - 12, '#a06f33');
-  p.rect(x1 + 12, y1 + 80, x2 - 12, y1 + 85, '#8d4f32');
-  p.rect(x2 - 22, y1 + 95, x2 - 15, y1 + 108, '#f0dca0');
-}
 
 /** 묶어 둔 커튼 한 짝. 오른쪽 짝은 mirror 로 x 좌표를 뒤집어 그린다 */
 function drawCurtain(p: PixelPen, mirror: (x: number) => number) {

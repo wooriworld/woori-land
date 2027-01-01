@@ -1,7 +1,12 @@
-import { Scene } from 'phaser';
+import { Input, Scene } from 'phaser';
+import type { Area } from '../Navigator';
 import { DOT, PixelPen } from '../PixelPen';
+import { Player } from '../player/Player';
+import { Door } from './Door';
+import { DOOR_STEPS, DOORS } from './doors';
 import { FURNITURE } from './furniture';
 import { drawStructure, MAP_HEIGHT, MAP_WIDTH } from './structure';
+import { createHomeNavigator, toDots } from './walkArea';
 
 /** 도트 1px 을 캔버스 몇 px 로 그릴지. 화면 크기에 맞춰 줄여도 도트가 고르게 보이도록 크게 그린다 */
 const ZOOM = 4;
@@ -9,7 +14,13 @@ const ZOOM = 4;
 export const VIEW_WIDTH = (MAP_WIDTH / DOT) * ZOOM;
 export const VIEW_HEIGHT = (MAP_HEIGHT / DOT) * ZOOM;
 
+/** 캐릭터가 처음 서 있는 곳 (거실 가운데) */
+const START = { x: 560 / DOT, y: 700 / DOT };
+
 export class HomeScene extends Scene {
+  private player!: Player;
+  private doors: Door[] = [];
+
   constructor() {
     super('home');
   }
@@ -25,25 +36,42 @@ export class HomeScene extends Scene {
         .setName(name)
         .setDepth((base ?? bounds[3]) / DOT);
     }
+
+    this.doors = DOORS.map(({ name, bounds, base, passage, draw }) => {
+      const steps = Array.from({ length: DOOR_STEPS }, (_, step) => {
+        const key = `home-${name}-${step}`;
+        this.bake(key, bounds, (pen) => draw(pen, step));
+        return key;
+      });
+      const [x, y] = toDots(bounds);
+      return new Door(this, x, y, steps, toDots(passage)).setName(name).setDepth(base / DOT);
+    });
+
+    this.player = new Player(this, createHomeNavigator(), START);
+    this.input.on(Input.Events.POINTER_DOWN, (pointer: Input.Pointer) => {
+      this.player.walkTo(this.cameras.main.getWorldPoint(pointer.x, pointer.y));
+    });
   }
 
-  private paint(
-    key: string,
-    [x1, y1, x2, y2]: readonly [number, number, number, number],
-    draw: (pen: PixelPen) => void,
-  ) {
-    const x = Math.round(x1 / DOT);
-    const y = Math.round(y1 / DOT);
+  override update(_time: number, delta: number) {
+    for (const door of this.doors) door.react(this.player, delta);
+    // 문이 다 열릴 때까지 문 앞에서 기다린다
+    if (!this.doors.some((door) => door.isBlocking(this.player))) this.player.walk(delta);
+  }
 
-    if (!this.textures.exists(key)) {
-      const width = Math.round(x2 / DOT) - x;
-      const height = Math.round(y2 / DOT) - y;
-      const texture = this.textures.createCanvas(key, width, height);
-      if (!texture) throw new Error(`텍스처를 만들 수 없습니다: ${key}`);
-      draw(new PixelPen(texture.context, x1, y1));
-      texture.refresh();
-    }
-
+  private paint(key: string, bounds: Area, draw: (pen: PixelPen) => void) {
+    this.bake(key, bounds, draw);
+    const [x, y] = toDots(bounds);
     return this.add.image(x, y, key).setOrigin(0, 0);
+  }
+
+  /** 참고 이미지 좌표의 bounds 영역을 그려 텍스처로 만든다 */
+  private bake(key: string, bounds: Area, draw: (pen: PixelPen) => void) {
+    if (this.textures.exists(key)) return;
+    const [x1, y1, x2, y2] = toDots(bounds);
+    const texture = this.textures.createCanvas(key, x2 - x1, y2 - y1);
+    if (!texture) throw new Error(`텍스처를 만들 수 없습니다: ${key}`);
+    draw(new PixelPen(texture.context, bounds[0], bounds[1]));
+    texture.refresh();
   }
 }

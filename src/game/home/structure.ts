@@ -46,6 +46,7 @@ export function drawStructure(p: PixelPen) {
   drawDressingRoom(p);
   drawBathroom(p);
   drawVeranda(p);
+  drawDoorways(p);
 }
 
 function drawWalls(p: PixelPen) {
@@ -65,6 +66,30 @@ function drawWalls(p: PixelPen) {
   for (const r of WALL_CORES) p.rect(...r, CORE);
   for (const [x1, y1, x2, y2] of ROOMS) p.rect(x1 - DOT, y1 - DOT, x2 + DOT, y2 + DOT, EDGE);
   for (const r of ROOMS) p.rect(...r, FACE);
+}
+
+/** 문이 열렸을 때 보이는 문틀과 바닥 */
+function drawDoorways(p: PixelPen) {
+  // 거실 - 침실
+  p.rect(840, 672, 900, 852, EDGE);
+  planks(p, 840, 680, 900, 845);
+
+  // 복도 - 드레스룸
+  p.rect(1010, 965, 1070, 1140, EDGE);
+  p.rect(1010, 970, 1070, 1070, FACE);
+  planks(p, 1010, 1095, 1070, 1135);
+  baseboard(p, 1010, 1070, 1070);
+
+  // 거실 - 욕실
+  p.rect(333, 1035, 505, 1210, '#7a4a38');
+  p.rect(338, 1045, 345, 1205, '#a5765a');
+  p.rect(495, 1045, 500, 1205, '#c08a66');
+  p.rect(345, 1020, 495, 1212, '#5f3324');
+  planks(p, 350, 1020, 490, 1200);
+
+  // 드레스룸 - 베란다
+  planks(p, 1110, 1560, 1445, 1760, true);
+  p.rect(1110, 1760, 1445, 1770, '#c3ccd0');
 }
 
 function baseboard(p: PixelPen, x1: number, x2: number, y: number) {
