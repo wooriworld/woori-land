@@ -51,10 +51,10 @@ export class Player extends GameObjects.Sprite {
     else this.arrive();
   }
 
-  /** 제자리에서 오른쪽을 바라본다 */
-  faceRight() {
+  /** 제자리에서 바라보는 방향만 바꾼다 */
+  face(direction: 'left' | 'right') {
     this.facing = 'side';
-    this.setFlipX(false);
+    this.setFlipX(direction === 'left');
     this.stand();
   }
 

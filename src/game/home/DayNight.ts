@@ -1,7 +1,7 @@
 import { BlendModes, type Scene, type Textures } from 'phaser';
 import { DOT, PixelPen, type Point } from '../PixelPen';
 import { getDaylight, mixColor, overcast, type Daylight, type Rgb } from './daylight';
-import { addLamp, drawLamp, lampStrength } from './lamp';
+import { addLamp, drawLamps, lampStrength, type Lamp } from './lamp';
 import { MAP_HEIGHT, MAP_WIDTH } from './structure';
 import { CLEAR, type Weather } from './weather';
 import { WINDOWS } from './windows';
@@ -41,7 +41,7 @@ export class DayNight {
   private readonly light: Textures.CanvasTexture;
   private refreshedAt = 0;
   private weather: Weather = CLEAR;
-  private lampOn = false;
+  private lamps: readonly Lamp[] = [];
 
   constructor(scene: Scene) {
     this.sky = createLayer(scene, 'home-sky');
@@ -55,24 +55,24 @@ export class DayNight {
   }
 
   /** 씬의 update 에서 매 프레임 호출한다 */
-  refresh(weather: Weather, lampOn: boolean) {
+  refresh(weather: Weather, lamps: readonly Lamp[]) {
     const now = Date.now();
     const isFresh = Math.abs(now - this.refreshedAt) < REFRESH_INTERVAL;
-    if (isFresh && weather === this.weather && lampOn === this.lampOn) return;
+    if (isFresh && weather === this.weather && lamps === this.lamps) return;
     this.refreshedAt = now;
     this.weather = weather;
-    this.lampOn = lampOn;
+    this.lamps = lamps;
 
     const clear = getDaylight(now);
     const light = weather.kind === 'clear' ? clear : overcast(clear, weather.kind);
-    const lit = lampOn ? addLamp(light.ambient) : light.ambient;
+    const lit = addLamp(light.ambient);
 
     const pen = new PixelPen(this.light.context);
     pen.rect(0, 0, MAP_WIDTH, MAP_HEIGHT, toCss(light.ambient));
-    if (lampOn) drawLamp(pen, (strength) => toCss(mixColor(light.ambient, lit, strength)));
+    drawLamps(pen, lamps, (strength) => toCss(mixColor(light.ambient, lit, strength)));
     this.light.refresh();
 
-    drawSky(new PixelPen(this.sky.context), light, lit);
+    drawSky(new PixelPen(this.sky.context), light, lit, lamps);
     this.sky.refresh();
   }
 }
@@ -96,10 +96,15 @@ function createLayer(scene: Scene, key: string) {
   return texture;
 }
 
-function drawSky(p: PixelPen, { skyTop, skyBottom, shine, stars, ambient }: Daylight, lit: Rgb) {
+function drawSky(
+  p: PixelPen,
+  { skyTop, skyBottom, shine, stars, ambient }: Daylight,
+  lit: Rgb,
+  lamps: readonly Lamp[],
+) {
   // 조명은 바깥 하늘까지 밝히지 않으므로 나중에 곱해질 조명만큼 미리 덜어 낸다
   const unlit = (color: Rgb, x: number, y: number) => {
-    const local = mixColor(ambient, lit, lampStrength(x, y));
+    const local = mixColor(ambient, lit, lampStrength(lamps, x, y));
     return mapColor(color, (value, i) => (value * ambient[i]!) / local[i]!);
   };
 

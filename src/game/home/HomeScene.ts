@@ -1,12 +1,12 @@
 import { Geom, Input, Scene, type GameObjects } from 'phaser';
-import type { Area } from '../Navigator';
+import type { Area, Position } from '../Navigator';
 import { DOT, PixelPen } from '../PixelPen';
 import { Player } from '../player/Player';
 import { DayNight } from './DayNight';
 import { Door } from './Door';
 import { DOOR_STEPS, DOORS } from './doors';
 import { FURNITURE } from './furniture';
-import { SWITCH } from './lamp';
+import { drawSwitch, LAMPS, type Lamp } from './lamp';
 import { drawStructure, MAP_HEIGHT, MAP_WIDTH } from './structure';
 import { Precipitation } from './Precipitation';
 import { createHomeNavigator, toDots } from './walkArea';
@@ -27,8 +27,9 @@ export class HomeScene extends Scene {
   private dayNight!: DayNight;
   private precipitation!: Precipitation;
   private readonly weather = new SeoulWeather();
-  private lightSwitch!: GameObjects.Image;
-  private lampOn = false;
+  private readonly switches = new Map<Lamp, GameObjects.Image>();
+  /** 켜져 있는 등 */
+  private litLamps: readonly Lamp[] = [];
 
   constructor() {
     super('home');
@@ -56,31 +57,53 @@ export class HomeScene extends Scene {
       return new Door(this, x, y, steps, toDots(passage)).setName(name).setDepth(base / DOT);
     });
 
-    this.lightSwitch = this.createLightSwitch();
+    for (const lamp of LAMPS) this.createSwitch(lamp);
     this.dayNight = new DayNight(this);
     this.precipitation = new Precipitation(this);
     this.player = new Player(this, createHomeNavigator(), START);
+    // 누를 수 있는 영역이 겹치는 스위치를 모두 받아 가까운 쪽을 고른다
+    this.input.setTopOnly(false);
     this.input.on(
       Input.Events.POINTER_DOWN,
       (pointer: Input.Pointer, targets: GameObjects.GameObject[]) => {
-        if (targets.includes(this.lightSwitch)) {
-          this.player.walkTo(SWITCH.standAt, () => {
-            this.player.faceRight();
-            this.toggleLamp();
+        const point = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+        const lamp = this.switchAt(point, targets);
+        if (lamp) {
+          const { x, y } = lamp.standAt;
+          this.player.walkTo({ x: x / DOT, y: y / DOT }, () => {
+            this.player.face(lamp.facing);
+            this.toggle(lamp);
           });
         } else {
-          this.player.walkTo(this.cameras.main.getWorldPoint(pointer.x, pointer.y));
+          this.player.walkTo(point);
         }
       },
     );
   }
 
-  private createLightSwitch() {
-    this.bake('home-switch-on', SWITCH.bounds, (pen) => SWITCH.draw(pen, true));
-    const image = this.paint('home-switch-off', SWITCH.bounds, (pen) => SWITCH.draw(pen, false));
+  private switchAt({ x, y }: Position, targets: GameObjects.GameObject[]) {
+    let nearest: Lamp | undefined;
+    let best = Infinity;
+    for (const [lamp, image] of this.switches) {
+      if (!targets.includes(image)) continue;
+      const center = image.getCenter();
+      const distance = Math.hypot(center.x - x, center.y - y);
+      if (distance < best) {
+        best = distance;
+        nearest = lamp;
+      }
+    }
+    return nearest;
+  }
+
+  private createSwitch(lamp: Lamp) {
+    const { name, switchBounds } = lamp;
+    const draw = (on: boolean) => (pen: PixelPen) => drawSwitch(pen, switchBounds, on);
+    this.bake(`home-switch-${name}-on`, switchBounds, draw(true));
+    const image = this.paint(`home-switch-${name}-off`, switchBounds, draw(false));
     // 작아서 누르기 어려우므로 누를 수 있는 영역을 사방으로 넓힌다
     const margin = 4;
-    return image.setDepth(SWITCH.base).setInteractive({
+    image.setName(name).setInteractive({
       hitArea: new Geom.Rectangle(
         -margin,
         -margin,
@@ -90,16 +113,18 @@ export class HomeScene extends Scene {
       hitAreaCallback: (area: Geom.Rectangle, x: number, y: number) => area.contains(x, y),
       useHandCursor: true,
     });
+    this.switches.set(lamp, image);
   }
 
-  private toggleLamp() {
-    this.lampOn = !this.lampOn;
-    this.lightSwitch.setTexture(this.lampOn ? 'home-switch-on' : 'home-switch-off');
+  private toggle(lamp: Lamp) {
+    const turnOn = !this.litLamps.includes(lamp);
+    this.litLamps = turnOn ? [...this.litLamps, lamp] : this.litLamps.filter((lit) => lit !== lamp);
+    this.switches.get(lamp)?.setTexture(`home-switch-${lamp.name}-${turnOn ? 'on' : 'off'}`);
   }
 
   override update(time: number, delta: number) {
     this.weather.poll();
-    this.dayNight.refresh(this.weather.current, this.lampOn);
+    this.dayNight.refresh(this.weather.current, this.litLamps);
     this.precipitation.update(time, this.weather.current);
     for (const door of this.doors) door.react(this.player, delta);
     // 문이 다 열릴 때까지 문 앞에서 기다린다

@@ -9,7 +9,7 @@ const OPEN_AHEAD = 26;
 /** 다 열리지 않았으면 이만큼 앞에서 기다린다 (도트) */
 const WAIT_AHEAD = 4;
 /** 이만큼 벗어나야 닫힌다 (도트) */
-const CLOSE_MARGIN = 7;
+const CLOSE_MARGIN = 5;
 
 /** 캐릭터가 지나가려 할 때 열리고, 지나가면 닫히는 문 */
 export class Door extends GameObjects.Image {
