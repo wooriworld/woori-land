@@ -6,6 +6,7 @@ import {
   FRAME_HEIGHT,
   frameName,
   PLAYER_TEXTURE,
+  SIT_FRAME,
   type Facing,
 } from './playerTexture';
 
@@ -13,11 +14,26 @@ import {
 const SPEED = 70;
 const walkKey = (facing: Facing) => `player-walk-${facing}`;
 
+/** 앉을 수 있는 자리. 좌표는 도트 단위 */
+export interface Seat {
+  /** 앉았을 때의 발 위치 */
+  at: Position;
+  /** 앉기 전에 서는 곳 */
+  standAt: Position;
+  facing: 'left' | 'right';
+  /** 앉아 있는 동안의 depth. 가구보다 앞에 보여야 한다 */
+  depth: number;
+}
+
 /** 발 위치가 곧 (x, y) 인 캐릭터 */
 export class Player extends GameObjects.Sprite {
   private path: Position[] = [];
   private facing: Facing = 'down';
   private onArrive: (() => void) | undefined;
+  /** 앉아 있거나 앉으려고 오르는 중인 자리 */
+  private seat: Seat | undefined;
+  /** 자리에 올라가 있는 동안, 내려올 바닥 위치와 depth */
+  private perch: { floor: Position; depth: number } | undefined;
 
   constructor(
     scene: Scene,
@@ -45,10 +61,29 @@ export class Player extends GameObjects.Sprite {
 
   /** onArrive 는 도착했을 때 한 번 불린다. 도중에 다른 곳으로 가면 불리지 않는다 */
   walkTo(target: Position, onArrive?: () => void) {
-    this.path = this.navigator.findPath(this, target);
+    this.seat = undefined;
+    // 자리에 앉아 있었다면 앞의 바닥으로 먼저 내려온다
+    const floor = this.perch?.floor;
+    this.path = this.navigator.findPath(floor ?? this, target);
+    if (floor) this.path.unshift(floor);
     this.onArrive = onArrive;
     if (this.path.length) this.faceNext();
     else this.arrive();
+  }
+
+  /** 자리 앞까지 걸어가서 앉는다 */
+  sitOn(seat: Seat) {
+    if (this.seat === seat) return;
+    this.walkTo(seat.standAt, () => {
+      this.seat = seat;
+      this.perch = { floor: { x: this.x, y: this.y }, depth: seat.depth };
+      this.path = [seat.at];
+      this.onArrive = () => {
+        this.face(seat.facing);
+        this.setFrame(SIT_FRAME);
+      };
+      this.faceNext();
+    });
   }
 
   /** 제자리에서 바라보는 방향만 바꾼다 */
@@ -96,11 +131,13 @@ export class Player extends GameObjects.Sprite {
       this.setPosition(next.x, next.y);
       distance -= remaining;
       this.path.shift();
+      // 자리에서 바닥으로 내려왔다
+      if (!this.seat) this.perch = undefined;
       next = this.path[0];
       if (next) this.faceNext();
     }
 
-    this.setDepth(this.y);
+    this.setDepth(this.perch?.depth ?? this.y);
     if (!next) this.arrive();
   }
 

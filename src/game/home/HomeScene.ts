@@ -7,6 +7,7 @@ import { Door } from './Door';
 import { DOOR_STEPS, DOORS } from './doors';
 import { FURNITURE } from './furniture';
 import { drawSwitch, LAMPS, type Lamp } from './lamp';
+import { SOFA_AREA, sofaSeatAt } from './seats';
 import { drawStructure, MAP_HEIGHT, MAP_WIDTH } from './structure';
 import { Precipitation } from './Precipitation';
 import { createHomeNavigator, toDots } from './walkArea';
@@ -27,6 +28,7 @@ export class HomeScene extends Scene {
   private dayNight!: DayNight;
   private precipitation!: Precipitation;
   private readonly weather = new SeoulWeather();
+  private sofa!: GameObjects.Image;
   private readonly switches = new Map<Lamp, GameObjects.Image>();
   /** 켜져 있는 등 */
   private litLamps: readonly Lamp[] = [];
@@ -42,9 +44,10 @@ export class HomeScene extends Scene {
 
     // 가구는 바닥 기준 y 를 depth 로 써서, 캐릭터도 같은 방식으로 앞뒤에 끼워 넣을 수 있다
     for (const { name, bounds, base, draw } of FURNITURE) {
-      this.paint(`home-${name}`, bounds, draw)
+      const image = this.paint(`home-${name}`, bounds, draw)
         .setName(name)
         .setDepth((base ?? bounds[3]) / DOT);
+      if (name === 'sofa') this.sofa = image;
     }
 
     this.doors = DOORS.map(({ name, bounds, base, passage, draw }) => {
@@ -57,6 +60,11 @@ export class HomeScene extends Scene {
       return new Door(this, x, y, steps, toDots(passage)).setName(name).setDepth(base / DOT);
     });
 
+    const [x1, y1, x2, y2] = toDots(SOFA_AREA);
+    this.makeClickable(
+      this.sofa,
+      new Geom.Rectangle(x1 - this.sofa.x, y1 - this.sofa.y, x2 - x1, y2 - y1),
+    );
     for (const lamp of LAMPS) this.createSwitch(lamp);
     this.dayNight = new DayNight(this);
     this.precipitation = new Precipitation(this);
@@ -74,6 +82,8 @@ export class HomeScene extends Scene {
             this.player.face(lamp.facing);
             this.toggle(lamp);
           });
+        } else if (targets.includes(this.sofa)) {
+          this.player.sitOn(sofaSeatAt(point));
         } else {
           this.player.walkTo(point);
         }
@@ -103,17 +113,20 @@ export class HomeScene extends Scene {
     const image = this.paint(`home-switch-${name}-off`, switchBounds, draw(false));
     // 작아서 누르기 어려우므로 누를 수 있는 영역을 사방으로 넓힌다
     const margin = 4;
-    image.setName(name).setInteractive({
-      hitArea: new Geom.Rectangle(
-        -margin,
-        -margin,
-        image.width + margin * 2,
-        image.height + margin * 2,
-      ),
+    this.makeClickable(
+      image.setName(name),
+      new Geom.Rectangle(-margin, -margin, image.width + margin * 2, image.height + margin * 2),
+    );
+    this.switches.set(lamp, image);
+  }
+
+  /** hitArea 는 이미지 왼쪽 위 기준 */
+  private makeClickable(image: GameObjects.Image, hitArea: Geom.Rectangle) {
+    image.setInteractive({
+      hitArea,
       hitAreaCallback: (area: Geom.Rectangle, x: number, y: number) => area.contains(x, y),
       useHandCursor: true,
     });
-    this.switches.set(lamp, image);
   }
 
   private toggle(lamp: Lamp) {

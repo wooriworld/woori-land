@@ -24,30 +24,35 @@ const SHOES = '#8a4f35';
 
 export const frameName = (facing: Facing, pose: Pose) => `${facing}-${pose}`;
 
+/** 오른쪽을 보고 앉은 모습 */
+export const SIT_FRAME = 'sit';
+
 export function createPlayerTexture(scene: Scene) {
   if (scene.textures.exists(PLAYER_TEXTURE)) return;
   const texture = scene.textures.createCanvas(
     PLAYER_TEXTURE,
     FRAME_WIDTH * POSES.length,
-    FRAME_HEIGHT * FACINGS.length,
+    FRAME_HEIGHT * (FACINGS.length + 1),
   );
   if (!texture) throw new Error('캐릭터 텍스처를 만들 수 없습니다');
 
+  const add = (name: string, col: number, row: number, facing: Facing, pose: Pose | 'sit') => {
+    const x = col * FRAME_WIDTH;
+    const y = row * FRAME_HEIGHT;
+    texture.context.save();
+    texture.context.translate(x, y);
+    drawFrame(texture.context, facing, pose);
+    texture.context.restore();
+    texture.add(name, 0, x, y, FRAME_WIDTH, FRAME_HEIGHT);
+  };
   FACINGS.forEach((facing, row) => {
-    POSES.forEach((pose, col) => {
-      const x = col * FRAME_WIDTH;
-      const y = row * FRAME_HEIGHT;
-      texture.context.save();
-      texture.context.translate(x, y);
-      drawFrame(texture.context, facing, pose);
-      texture.context.restore();
-      texture.add(frameName(facing, pose), 0, x, y, FRAME_WIDTH, FRAME_HEIGHT);
-    });
+    POSES.forEach((pose, col) => add(frameName(facing, pose), col, row, facing, pose));
   });
+  add(SIT_FRAME, 0, FACINGS.length, 'side', 'sit');
   texture.refresh();
 }
 
-function drawFrame(ctx: CanvasRenderingContext2D, facing: Facing, pose: Pose) {
+function drawFrame(ctx: CanvasRenderingContext2D, facing: Facing, pose: Pose | 'sit') {
   const rect = (x: number, y: number, w: number, h: number, color: string) => {
     ctx.fillStyle = color;
     ctx.fillRect(x, y, w, h);
@@ -67,15 +72,28 @@ function drawFrame(ctx: CanvasRenderingContext2D, facing: Facing, pose: Pose) {
     rect(x + 1, y + 5, 2, 2, SKIN);
   };
 
-  // 그림자
-  rect(4, 29, 12, 4, 'rgba(70, 40, 20, 0.25)');
-  rect(2, 30, 16, 2, 'rgba(70, 40, 20, 0.25)');
+  // 그림자. 앉으면 발밑에만 생긴다
+  const sitting = pose === 'sit';
+  if (sitting) {
+    rect(14, 30, 6, 2, 'rgba(70, 40, 20, 0.25)');
+  } else {
+    rect(4, 29, 12, 4, 'rgba(70, 40, 20, 0.25)');
+    rect(2, 30, 16, 2, 'rgba(70, 40, 20, 0.25)');
+  }
 
-  // 걸을 때는 몸이 한 도트 들린다
-  const up = pose ? 1 : 0;
+  // 걸을 때는 몸이 한 도트 들리고, 앉으면 내려간다
+  const up = sitting ? -3 : pose ? 1 : 0;
   const swing = pose === 1 ? 1 : pose === 2 ? -1 : 0;
 
-  if (facing === 'side') {
+  if (sitting) {
+    box(6, 15 - up, 9, 10, SHIRT);
+    rect(7, 22 - up, 7, 2, SHIRT_DARK);
+    // 종아리를 먼저 그리고 허벅지를 이어 붙인다
+    box(15, 24, 5, 7, PANTS);
+    box(15, 27, 5, 4, SHOES);
+    box(7, 23, 13, 5, PANTS);
+    arm(8, 16 - up);
+  } else if (facing === 'side') {
     leg(8 - swing * 3, pose === 1 ? 30 : 31);
     leg(8 + swing * 3, pose === 2 ? 30 : 31);
     box(6, 15 - up, 9, 10, SHIRT);
