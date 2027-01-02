@@ -1,15 +1,19 @@
-import { Geom, Input, Scene, type GameObjects } from 'phaser';
+import { Geom, Input, Scene, Scenes, type GameObjects } from 'phaser';
 import type { Area, Position } from '../Navigator';
 import { DOT, PixelPen } from '../PixelPen';
+import type { Action, ResidentState } from '../net/messages';
+import { Room } from '../net/Room';
 import { FloatingNotes } from '../piano/FloatingNotes';
 import { PianoMusic } from '../piano/PianoMusic';
+import { CHARACTERS } from '../player/characters';
 import { Player } from '../player/Player';
+import { Brain } from './Brain';
 import { DayNight } from './DayNight';
 import { Door } from './Door';
 import { DOOR_STEPS, DOORS } from './doors';
 import { FURNITURE } from './furniture';
 import { drawSwitch, LAMPS, type Lamp } from './lamp';
-import { RESTING_PLACES, seatAt, type RestingPlace } from './seats';
+import { RESTING_PLACES, seatAt, seatsOf, type RestingPlace } from './seats';
 import { drawStructure, MAP_HEIGHT, MAP_WIDTH } from './structure';
 import { Precipitation } from './Precipitation';
 import { createHomeNavigator, toDots } from './walkArea';
@@ -21,15 +25,40 @@ const ZOOM = 4;
 export const VIEW_WIDTH = (MAP_WIDTH / DOT) * ZOOM;
 export const VIEW_HEIGHT = (MAP_HEIGHT / DOT) * ZOOM;
 
-/** 캐릭터가 처음 서 있는 곳 (거실 가운데) */
-const START = { x: 560 / DOT, y: 700 / DOT };
+/** 게임 registry 의 키. 조종하는 캐릭터의 ID 와 소리를 껐는지 */
+export const CONTROLLED = 'controlled';
+export const MUTED = 'muted';
+/** 로그인하지 않고 집 안을 눌렀을 때 game.events 로 알린다 */
+export const LOGIN_NEEDED = 'login-needed';
+
+/** 조종하는 캐릭터 머리 위의 표시 */
+const MARKER = ['#######', '#ooooo#', '.#ooo#.', '..#o#..', '...#...'];
+const MARKER_DEPTH = 9000;
+
+/** 같은 일을 하는 다른 화면과 이만큼 넘게 어긋나면 그 위치로 맞춘다 (도트) */
+const MAX_DRIFT = 12;
+
+interface Resident {
+  id: string;
+  player: Player;
+  brain: Brain;
+  /** 마지막으로 시작한 일과 그 번호 */
+  action: Action | null;
+  turn: string;
+  /** 지금 스스로 생활하도록 이 화면이 돌보고 있는지 */
+  tended: boolean;
+}
 
 /** 연주하며 고개를 까딱이는 순서와 간격 (ms) */
 const SWAYING = [-1, 0, 1, 0] as const;
 const SWAY_INTERVAL = 600;
 
 export class HomeScene extends Scene {
-  private player!: Player;
+  private residents: readonly Resident[] = [];
+  /** 로그인해서 조종하는 캐릭터 */
+  private controlled: Resident | undefined;
+  private marker!: GameObjects.Image;
+  private room!: Room;
   private doors: Door[] = [];
   private dayNight!: DayNight;
   private precipitation!: Precipitation;
@@ -75,7 +104,9 @@ export class HomeScene extends Scene {
     for (const lamp of LAMPS) this.createSwitch(lamp);
     this.dayNight = new DayNight(this);
     this.precipitation = new Precipitation(this);
-    this.player = new Player(this, createHomeNavigator(), START);
+    this.createResidents();
+    this.marker = this.createMarker();
+    this.joinRoom();
     this.music = new PianoMusic(this);
     this.notes = new FloatingNotes(this);
     // 누를 수 있는 영역이 겹치는 스위치를 모두 받아 가까운 쪽을 고른다
@@ -83,22 +114,169 @@ export class HomeScene extends Scene {
     this.input.on(
       Input.Events.POINTER_DOWN,
       (pointer: Input.Pointer, targets: GameObjects.GameObject[]) => {
+        const resident = this.controlled;
+        if (!resident) {
+          this.game.events.emit(LOGIN_NEEDED);
+          return;
+        }
         const point = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
         const lamp = this.switchAt(point, targets);
         const place = targets.map((target) => this.restingPlaces.get(target)).find(Boolean);
         if (lamp) {
-          const { x, y } = lamp.standAt;
-          this.player.walkTo({ x: x / DOT, y: y / DOT }, () => {
-            this.player.face(lamp.facing);
-            this.toggle(lamp);
-          });
+          const on = !this.litLamps.includes(lamp);
+          this.start(resident, { kind: 'switch', lamp: lamp.name, on });
         } else if (place) {
-          this.player.restOn(seatAt(place, point));
+          this.rest(resident, place, point);
         } else {
-          this.player.walkTo(point);
+          this.start(resident, { kind: 'walk', to: { x: point.x, y: point.y } });
         }
       },
     );
+  }
+
+  /** 일을 시작하고 함께 접속한 사람들에게 알린다 */
+  private start(resident: Resident, action: Action) {
+    this.perform(resident, action, crypto.randomUUID());
+    this.room.sendAction(resident.id, action);
+  }
+
+  private perform(resident: Resident, action: Action, turn: string) {
+    const { player } = resident;
+    resident.action = action;
+    resident.turn = turn;
+    if (action.kind === 'walk') {
+      const { to, facing } = action;
+      player.walkTo(to, () => facing && player.face(facing));
+    } else if (action.kind === 'rest') {
+      const seat = this.findSeat(action);
+      if (seat) player.restOn(seat);
+    } else {
+      const lamp = LAMPS.find(({ name }) => name === action.lamp);
+      if (!lamp) return;
+      const { x, y } = lamp.standAt;
+      player.walkTo({ x: x / DOT, y: y / DOT }, () => {
+        player.face(lamp.facing);
+        this.turnLamp(lamp, action.on);
+      });
+    }
+  }
+
+  private findSeat({ furniture, seat }: Extract<Action, { kind: 'rest' }>) {
+    const place = RESTING_PLACES.find((other) => other.furniture === furniture);
+    return place && seatsOf(place)[seat];
+  }
+
+  private joinRoom() {
+    this.room = new Room({
+      onAction: (id, action, from) => {
+        const resident = this.residents.find((other) => other.id === id);
+        if (!resident) return;
+        const { player } = resident;
+        const drift = Math.hypot(player.x - from.x, player.y - from.y);
+        // 가구에 올라가 있으면 스스로 내려오게 둔다
+        if (drift > MAX_DRIFT && !player.isPerched) player.placeAt(from);
+        this.perform(resident, action, from.turn);
+      },
+      onState: (states, lamps) => {
+        for (const state of states) this.follow(state);
+        if (lamps) for (const lamp of LAMPS) this.turnLamp(lamp, lamps.includes(lamp.name));
+      },
+      snapshot: (ids) =>
+        this.residents
+          .filter(({ id }) => !ids || ids.includes(id))
+          .map(({ id, player, action, turn }) => ({
+            id,
+            x: player.x,
+            y: player.y,
+            moving: player.isMoving,
+            action,
+            turn,
+          })),
+      litLamps: () => this.litLamps.map(({ name }) => name),
+    });
+    this.events.once(Scenes.Events.DESTROY, () => this.room.destroy());
+  }
+
+  /** 다른 화면에서 알려 온 모습과 다르면 그대로 맞춘다 */
+  private follow(state: ResidentState) {
+    const resident = this.residents.find(({ id }) => id === state.id);
+    if (!resident) return;
+    const { player } = resident;
+    const { action, turn, moving } = state;
+    const drift = Math.hypot(player.x - state.x, player.y - state.y);
+    if (turn === resident.turn && (player.isMoving || moving || drift < MAX_DRIFT)) return;
+
+    resident.action = action;
+    resident.turn = turn;
+    const seat = action?.kind === 'rest' ? this.findSeat(action) : undefined;
+    if (seat && !moving) {
+      player.placeOn(seat);
+      return;
+    }
+    player.placeAt(state);
+    if (action && moving) this.perform(resident, action, turn);
+    else if (action?.kind === 'walk' && action.facing) player.face(action.facing);
+  }
+
+  private createResidents() {
+    const navigator = createHomeNavigator();
+    const players = CHARACTERS.map(({ id, start, look }) => {
+      const position = { x: start.x / DOT, y: start.y / DOT };
+      return new Player(this, navigator, position, `player-${id}`, look);
+    });
+    this.residents = players.map((player, i) => ({
+      id: CHARACTERS[i]!.id,
+      player,
+      brain: new Brain(
+        player,
+        players.filter((other) => other !== player),
+        (action) => this.start(this.residents[i]!, action),
+      ),
+      action: null,
+      turn: '',
+      tended: true,
+    }));
+  }
+
+  private createMarker() {
+    const key = 'player-marker';
+    if (!this.textures.exists(key)) {
+      const texture = this.textures.createCanvas(key, MARKER[0]!.length, MARKER.length);
+      if (!texture) throw new Error(`텍스처를 만들 수 없습니다: ${key}`);
+      MARKER.forEach((row, y) =>
+        [...row].forEach((dot, x) => {
+          if (dot === '.') return;
+          texture.context.fillStyle = dot === '#' ? '#4b302b' : '#ffd84a';
+          texture.context.fillRect(x, y, 1, 1);
+        }),
+      );
+      texture.refresh();
+    }
+    return this.add.image(0, 0, key).setDepth(MARKER_DEPTH).setVisible(false);
+  }
+
+  /** 누른 자리를 다른 캐릭터가 쓰고 있으면 옆자리로 가고, 옆자리가 없으면 비켜 달라고 한다 */
+  private rest(resident: Resident, place: RestingPlace, point: Position) {
+    const seat = seatAt(place, point);
+    const seats = seatsOf(place);
+    const occupant = this.residents.find(
+      (other) => other !== resident && other.player.claimedSeat === seat,
+    );
+    const beside = seats.find((other) => other !== seat);
+    if (occupant && !beside) {
+      // 다른 사람이 조종하는 캐릭터는 비키게 할 수 없으니 옆에 가서 선다
+      if (this.room.isControlled(occupant.id)) {
+        this.start(resident, { kind: 'walk', to: seat.standAt });
+        return;
+      }
+      occupant.brain.wander();
+    }
+    const chosen = occupant && beside ? beside : seat;
+    this.start(resident, {
+      kind: 'rest',
+      furniture: place.furniture,
+      seat: seats.indexOf(chosen),
+    });
   }
 
   private switchAt({ x, y }: Position, targets: GameObjects.GameObject[]) {
@@ -139,8 +317,8 @@ export class HomeScene extends Scene {
     });
   }
 
-  private toggle(lamp: Lamp) {
-    const turnOn = !this.litLamps.includes(lamp);
+  private turnLamp(lamp: Lamp, turnOn: boolean) {
+    if (this.litLamps.includes(lamp) === turnOn) return;
     this.litLamps = turnOn ? [...this.litLamps, lamp] : this.litLamps.filter((lit) => lit !== lamp);
     this.switches.get(lamp)?.setTexture(`home-switch-${lamp.name}-${turnOn ? 'on' : 'off'}`);
   }
@@ -149,17 +327,61 @@ export class HomeScene extends Scene {
     this.weather.poll();
     this.dayNight.refresh(this.weather.current, this.litLamps);
     this.precipitation.update(time, this.weather.current);
-    for (const door of this.doors) door.react(this.player, delta);
-    // 문이 다 열릴 때까지 문 앞에서 기다린다
-    if (!this.doors.some((door) => door.isBlocking(this.player))) this.player.walk(delta);
-    this.playPiano(time);
+    this.applySettings();
+    const players = this.residents.map(({ player }) => player);
+    for (const resident of this.residents) this.tend(resident, delta);
+    this.room.update(
+      delta,
+      this.residents.map(({ id }) => id),
+    );
+    for (const door of this.doors) door.react(players, delta);
+    for (const player of players) {
+      // 문이 다 열릴 때까지 문 앞에서 기다린다
+      if (!this.doors.some((door) => door.isBlocking(player))) player.walk(delta);
+    }
+    this.playPiano(time, delta);
+    this.updateMarker();
+  }
+
+  /** 아무도 조종하지 않는 캐릭터를 생활하게 한다. 함께 접속했으면 한 화면만 맡는다 */
+  private tend(resident: Resident, delta: number) {
+    const { id, player, brain } = resident;
+    const tended = this.room.isMine(id) && !this.room.isControlled(id);
+    if (tended && !resident.tended) brain.takeOver();
+    resident.tended = tended;
+    if (!tended) return;
+    // 동시에 같은 자리를 골랐으면 비켜 준다
+    const clash = this.residents.some(
+      (other) =>
+        other !== resident && player.claimedSeat && other.player.claimedSeat === player.claimedSeat,
+    );
+    if (clash) brain.wander();
+    else brain.update(delta);
+  }
+
+  /** 로그인한 캐릭터와 소리 설정을 따른다 */
+  private applySettings() {
+    const id: unknown = this.registry.get(CONTROLLED);
+    if (this.controlled?.id !== id) {
+      this.controlled = this.residents.find((resident) => resident.id === id);
+      this.room.identify(this.controlled?.id);
+    }
+    const muted = this.registry.get(MUTED) === true;
+    if (this.sound.mute !== muted) this.sound.mute = muted;
+  }
+
+  private updateMarker() {
+    const player = this.controlled?.player;
+    this.marker.setVisible(player !== undefined && !player.isResting);
+    if (player) this.marker.setPosition(Math.round(player.x), Math.round(player.y) - 36);
   }
 
   /** 피아노 앞에 앉아 있는 동안 음악에 맞춰 손을 움직인다 */
-  private playPiano(time: number) {
-    const { player, music } = this;
-    music.update(player.isAtPiano);
-    if (!player.isAtPiano) return;
+  private playPiano(time: number, delta: number) {
+    const { music } = this;
+    const player = this.residents.find((resident) => resident.player.isAtPiano)?.player;
+    music.update(player !== undefined, delta);
+    if (!player) return;
     const left = music.isPressing('left');
     const right = music.isPressing('right');
     player.playPiano(left, right, SWAYING[Math.floor(time / SWAY_INTERVAL) % SWAYING.length]!);

@@ -7,11 +7,11 @@ import {
   frameName,
   LIE_FRAMES,
   playFrame,
-  PLAYER_TEXTURE,
   ROLL_FRAMES,
   SIT_FRAME,
   SIT_FRONT_FRAME,
   type Facing,
+  type Look,
   type Sway,
 } from './playerTexture';
 
@@ -24,11 +24,10 @@ const SIT_UP_DELAY = 400;
 const EDGE_DELAY = 250;
 /** 앉은 채 침대 끝과 누울 자리 사이를 옮겨 가는 초당 거리 (도트) */
 const SCOOT_SPEED = 45;
-const LIE_KEY = 'player-lie';
 /** 누운 채 굴러서 옮겨 갈 때의 초당 이동 거리 (도트) */
 const ROLL_SPEED = 30;
-const rollKey = (direction: 'down' | 'up') => `player-roll-${direction}`;
-const walkKey = (facing: Facing) => `player-walk-${facing}`;
+
+export type Direction = 'left' | 'right' | 'up' | 'down';
 
 /** 앉거나 눕거나 연주하는 자리. 좌표는 도트 단위 */
 export interface Seat {
@@ -57,33 +56,39 @@ export class Player extends GameObjects.Sprite {
   private perch: { floor: Position; edge: Position | undefined; depth: number } | undefined;
   /** 자세를 잡느라 움직이지 않고 기다릴 남은 시간 (ms) */
   private pause = 0;
+  /** 쓰고 있거나 쓰러 가는 자리 */
+  private claimed: Seat | undefined;
 
   constructor(
     scene: Scene,
     private readonly navigator: Navigator,
     { x, y }: Position,
+    /** 텍스처와 애니메이션 이름으로 쓰므로 캐릭터마다 달라야 한다 */
+    key: string,
+    look: Look,
   ) {
-    createPlayerTexture(scene);
-    super(scene, x, y, PLAYER_TEXTURE, frameName('down', 0));
+    createPlayerTexture(scene, key, look);
+    super(scene, x, y, key, frameName('down', 0));
     this.setOrigin(0.5, 31 / FRAME_HEIGHT).setDepth(y);
     scene.add.existing(this);
 
+    const { walkKey, rollKey, lieKey } = this;
     for (const facing of FACINGS) {
       if (scene.anims.exists(walkKey(facing))) continue;
       scene.anims.create({
         key: walkKey(facing),
         frames: ([1, 0, 2, 0] as const).map((pose) => ({
-          key: PLAYER_TEXTURE,
+          key,
           frame: frameName(facing, pose),
         })),
         frameRate: 8,
         repeat: -1,
       });
     }
-    if (!scene.anims.exists(LIE_KEY)) {
+    if (!scene.anims.exists(lieKey)) {
       scene.anims.create({
-        key: LIE_KEY,
-        frames: LIE_FRAMES.map((frame) => ({ key: PLAYER_TEXTURE, frame })),
+        key: lieKey,
+        frames: LIE_FRAMES.map((frame) => ({ key, frame })),
         frameRate: 0.8,
         repeat: -1,
       });
@@ -92,7 +97,7 @@ export class Player extends GameObjects.Sprite {
         scene.anims.create({
           key: rollKey(direction),
           frames: [LIE_FRAMES[0], ...turn, LIE_FRAMES[0]].map((frame) => ({
-            key: PLAYER_TEXTURE,
+            key,
             frame,
           })),
           frameRate: 7,
@@ -101,8 +106,21 @@ export class Player extends GameObjects.Sprite {
     }
   }
 
+  private get lieKey() {
+    return `${this.texture.key}-lie`;
+  }
+
+  private readonly walkKey = (facing: Facing) => `${this.texture.key}-walk-${facing}`;
+
+  private readonly rollKey = (direction: 'down' | 'up') => `${this.texture.key}-roll-${direction}`;
+
   /** onArrive 는 도착했을 때 한 번 불린다. 도중에 다른 곳으로 가면 불리지 않는다 */
   walkTo(target: Position, onArrive?: () => void) {
+    this.claimed = undefined;
+    this.headTo(target, onArrive);
+  }
+
+  private headTo(target: Position, onArrive?: () => void) {
     const { floor, edge } = this.perch ?? {};
     const lying = this.seat?.pose === 'lie' && !this.isClimbing();
     // 앉은 채 옮겨 가던 중이면 그대로 침대 끝으로 간다
@@ -135,6 +153,7 @@ export class Player extends GameObjects.Sprite {
 
   /** 자리 앞까지 걸어가서 앉거나 눕는다 */
   restOn(seat: Seat) {
+    this.claimed = seat;
     if (this.seat === seat) return;
     if (this.seat?.pose === 'lie' && this.seat.standAt === seat.standAt) {
       this.moveOver(seat);
@@ -149,7 +168,7 @@ export class Player extends GameObjects.Sprite {
       if (this.pause <= 0) this.faceNext();
       return;
     }
-    this.walkTo(seat.standAt, () => {
+    this.headTo(seat.standAt, () => {
       this.seat = seat;
       this.perch = { floor: { x: this.x, y: this.y }, edge: seat.edge, depth: seat.depth };
       this.path = seat.edge ? [seat.edge, seat.at] : [seat.at];
@@ -167,7 +186,7 @@ export class Player extends GameObjects.Sprite {
       return;
     }
     this.setFrame(SIT_FRAME);
-    if (seat.pose === 'lie') this.play({ key: LIE_KEY, delay: LIE_DOWN_DELAY });
+    if (seat.pose === 'lie') this.play({ key: this.lieKey, delay: LIE_DOWN_DELAY });
   }
 
   /** 침대에서 내려오지 않고 옆자리로 옮겨 눕는다 */
@@ -183,16 +202,16 @@ export class Player extends GameObjects.Sprite {
     }
     this.path = [seat.at];
     this.speed = ROLL_SPEED;
-    this.play(rollKey(seat.at.y > this.y ? 'down' : 'up'));
+    this.play(this.rollKey(seat.at.y > this.y ? 'down' : 'up'));
     this.onArrive = () => {
       this.face(seat.facing);
-      this.play(LIE_KEY);
+      this.play(this.lieKey);
     };
   }
 
   /** 제자리에서 바라보는 방향만 바꾼다 */
-  face(direction: 'left' | 'right') {
-    this.facing = 'side';
+  face(direction: Direction) {
+    this.facing = direction === 'left' || direction === 'right' ? 'side' : direction;
     this.setFlipX(direction === 'left');
     this.stand();
   }
@@ -251,7 +270,8 @@ export class Player extends GameObjects.Sprite {
       if (next) this.faceNext();
     }
 
-    this.setDepth(this.perch?.depth ?? this.y);
+    // 같은 가구에 둘이 있으면 아래쪽에 있는 캐릭터가 앞에 보인다
+    this.setDepth(this.perch ? this.perch.depth + this.y / 1000 : this.y);
     if (!next) this.arrive();
   }
 
@@ -283,12 +303,51 @@ export class Player extends GameObjects.Sprite {
         this.setFlipX(false);
       }
     }
-    this.play(walkKey(this.facing), true);
+    this.play(this.walkKey(this.facing), true);
+  }
+
+  /** 걷지 않고 바로 그 자리에 세운다 */
+  placeAt({ x, y }: Position) {
+    this.path = [];
+    this.pause = 0;
+    this.onArrive = undefined;
+    this.seat = undefined;
+    this.perch = undefined;
+    this.claimed = undefined;
+    this.setPosition(x, y).setDepth(y);
+    this.stand();
+  }
+
+  /** 걷지 않고 바로 그 자리에 앉히거나 눕힌다 */
+  placeOn(seat: Seat) {
+    this.placeAt(seat.at);
+    this.seat = seat;
+    this.claimed = seat;
+    this.perch = { floor: seat.standAt, edge: seat.edge, depth: seat.depth };
+    this.setDepth(seat.depth + this.y / 1000);
+    this.settle(seat);
+  }
+
+  /** 가구에 올라가 있는지 */
+  get isPerched() {
+    return this.perch !== undefined;
+  }
+
+  get claimedSeat() {
+    return this.claimed;
+  }
+
+  get isMoving() {
+    return this.path.length > 0;
+  }
+
+  get isResting() {
+    return this.seat !== undefined && !this.isMoving;
   }
 
   /** 피아노 앞에 앉아 있는지 */
   get isAtPiano() {
-    return this.seat?.pose === 'play' && !this.path.length;
+    return this.isResting && this.seat?.pose === 'play';
   }
 
   /** 누르고 있는 손과 고개를 기울인 방향에 맞춰 자세를 바꾼다 */

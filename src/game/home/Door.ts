@@ -29,10 +29,12 @@ export class Door extends GameObjects.Image {
   }
 
   /** 씬의 update 에서 매 프레임 호출한다 */
-  react(player: Player, delta: number) {
-    const open =
-      player.willEnter(this.passage, OPEN_AHEAD) ||
-      (this.openness > 0 && player.isInside(this.passage, CLOSE_MARGIN));
+  react(players: readonly Player[], delta: number) {
+    const open = players.some(
+      (player) =>
+        player.willEnter(this.passage, OPEN_AHEAD) ||
+        (this.openness > 0 && player.isInside(this.passage, CLOSE_MARGIN)),
+    );
     const change = (open ? delta : -delta) / DURATION;
     this.openness = PhaserMath.Clamp(this.openness + change, 0, 1);
     this.setTexture(this.steps[Math.round(this.openness * (this.steps.length - 1))]!);

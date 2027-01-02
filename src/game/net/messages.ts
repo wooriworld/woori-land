@@ -1,0 +1,30 @@
+import type { Position } from '../Navigator';
+import type { Direction } from '../player/Player';
+
+/** 캐릭터가 하는 일. 모두의 화면에서 같은 일을 하도록 그대로 주고받는다. 좌표는 도트 단위 */
+export type Action =
+  | { kind: 'walk'; to: Position; facing?: Direction }
+  /** seat 는 가구의 몇 번째 자리인지 */
+  | { kind: 'rest'; furniture: string; seat: number }
+  | { kind: 'switch'; lamp: string; on: boolean };
+
+export interface ResidentState {
+  id: string;
+  x: number;
+  y: number;
+  moving: boolean;
+  /** 마지막으로 시작한 일과 그 번호. 번호가 같으면 같은 일을 하고 있는 것이다 */
+  action: Action | null;
+  turn: string;
+}
+
+export type Message =
+  | { type: 'action'; id: string; action: Action; from: ResidentState }
+  | {
+      type: 'state';
+      states: ResidentState[];
+      /** 켜져 있는 등의 이름. 대표로 알리는 사람만 보낸다 */
+      lamps?: string[];
+      /** 새로 들어온 한 사람에게만 보낼 때 그 사람의 키 */
+      to?: string;
+    };

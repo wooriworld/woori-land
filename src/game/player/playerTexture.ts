@@ -1,6 +1,5 @@
 import type { Scene } from 'phaser';
 
-export const PLAYER_TEXTURE = 'player';
 export const FRAME_WIDTH = 20;
 export const FRAME_HEIGHT = 33;
 
@@ -13,14 +12,22 @@ const POSES = [0, 1, 2] as const;
 type Pose = (typeof POSES)[number];
 
 const LINE = '#4b302b';
-const HAIR = '#744632';
-const HAIR_LIGHT = '#94604a';
 const SKIN = '#f8d6b4';
 const BLUSH = '#eda68e';
-const SHIRT = '#5f94c9';
-const SHIRT_DARK = '#4673a6';
-const PANTS = '#565d7c';
-const SHOES = '#8a4f35';
+
+/** 캐릭터마다 다른 생김새 */
+export interface Look {
+  hair: string;
+  hairLight: string;
+  longHair?: boolean;
+  shirt: string;
+  shirtDark: string;
+  /** 치마를 입었으면 그 색 */
+  skirt?: string;
+  /** 바지나 맨다리 색 */
+  legs: string;
+  shoes: string;
+}
 
 export const frameName = (facing: Facing, pose: Pose) => `${facing}-${pose}`;
 
@@ -44,10 +51,10 @@ export const ROLL_FRAMES = ['roll-down', 'roll-back', 'roll-up'] as const;
 type LyingFrame = (typeof LIE_FRAMES)[number] | (typeof ROLL_FRAMES)[number];
 const LYING_FRAMES: readonly LyingFrame[] = [...LIE_FRAMES, ...ROLL_FRAMES];
 
-export function createPlayerTexture(scene: Scene) {
-  if (scene.textures.exists(PLAYER_TEXTURE)) return;
+export function createPlayerTexture(scene: Scene, key: string, look: Look) {
+  if (scene.textures.exists(key)) return;
   const texture = scene.textures.createCanvas(
-    PLAYER_TEXTURE,
+    key,
     FRAME_WIDTH * POSES.length,
     FRAME_HEIGHT * (FACINGS.length + 1 + LYING_FRAMES.length + 4),
   );
@@ -70,19 +77,21 @@ export function createPlayerTexture(scene: Scene) {
   };
   FACINGS.forEach((facing, row) => {
     POSES.forEach((pose, col) => {
-      add(frameName(facing, pose), col, row, (ctx) => drawFrame(ctx, facing, pose));
+      add(frameName(facing, pose), col, row, (ctx) => drawFrame(ctx, look, facing, pose));
     });
   });
-  add(SIT_FRAME, 0, FACINGS.length, (ctx) => drawFrame(ctx, 'side', 'sit'));
-  add(SIT_FRONT_FRAME, 1, FACINGS.length, (ctx) => drawFrame(ctx, 'down', 'sit'));
+  add(SIT_FRAME, 0, FACINGS.length, (ctx) => drawFrame(ctx, look, 'side', 'sit'));
+  add(SIT_FRONT_FRAME, 1, FACINGS.length, (ctx) => drawFrame(ctx, look, 'down', 'sit'));
   LYING_FRAMES.forEach((name, i) => {
-    add(name, 0, FACINGS.length + 1 + i, (ctx) => drawLying(ctx, name), LIE_WIDTH);
+    add(name, 0, FACINGS.length + 1 + i, (ctx) => drawLying(ctx, look, name), LIE_WIDTH);
   });
   [false, true].forEach((left, i) => {
     [false, true].forEach((right, j) => {
       const row = FACINGS.length + 1 + LYING_FRAMES.length + i * 2 + j;
       SWAYS.forEach((sway, col) => {
-        add(playFrame(left, right, sway), col, row, (ctx) => drawPlaying(ctx, left, right, sway));
+        add(playFrame(left, right, sway), col, row, (ctx) =>
+          drawPlaying(ctx, look, left, right, sway),
+        );
       });
     });
   });
@@ -90,21 +99,27 @@ export function createPlayerTexture(scene: Scene) {
 }
 
 /** 건반에 손을 올리고 앉은 모습. 다리는 피아노에 가려 그리지 않는다 */
-function drawPlaying(ctx: CanvasRenderingContext2D, left: boolean, right: boolean, sway: Sway) {
+function drawPlaying(
+  ctx: CanvasRenderingContext2D,
+  look: Look,
+  left: boolean,
+  right: boolean,
+  sway: Sway,
+) {
   const { rect, box } = createBrush(ctx);
-  box(5, 20, 10, 10, SHIRT);
+  box(5, 20, 10, 10, look.shirt);
   // 화면을 보고 앉아 있어 왼손이 화면 오른쪽에 온다
   for (const [x, pressed] of [
     [2, right],
     [14, left],
   ] as const) {
     const hand = pressed ? 30 : 29;
-    box(x, 21, 4, hand - 18, SHIRT);
+    box(x, 21, 4, hand - 18, look.shirt);
     rect(x + 1, hand, 2, 2, SKIN);
   }
   ctx.save();
   ctx.translate(sway, 0);
-  drawHead(ctx, 'down', 6);
+  drawHead(ctx, look, 'down', 6);
   ctx.restore();
 }
 
@@ -122,14 +137,14 @@ function createBrush(ctx: CanvasRenderingContext2D) {
   return { rect, box };
 }
 
-function drawFrame(ctx: CanvasRenderingContext2D, facing: Facing, pose: Pose | 'sit') {
+function drawFrame(ctx: CanvasRenderingContext2D, look: Look, facing: Facing, pose: Pose | 'sit') {
   const { rect, box } = createBrush(ctx);
   const leg = (x: number, bottom: number) => {
-    box(x, 22, 5, bottom - 22, PANTS);
-    box(x, bottom - 4, 5, 4, SHOES);
+    box(x, 22, 5, bottom - 22, look.legs);
+    box(x, bottom - 4, 5, 4, look.shoes);
   };
   const arm = (x: number, y: number) => {
-    box(x, y, 4, 8, SHIRT);
+    box(x, y, 4, 8, look.shirt);
     rect(x + 1, y + 5, 2, 2, SKIN);
   };
 
@@ -147,46 +162,49 @@ function drawFrame(ctx: CanvasRenderingContext2D, facing: Facing, pose: Pose | '
   const swing = pose === 1 ? 1 : pose === 2 ? -1 : 0;
 
   if (sitting && facing === 'side') {
-    box(6, 15 - up, 9, 10, SHIRT);
-    rect(7, 22 - up, 7, 2, SHIRT_DARK);
+    box(6, 15 - up, 9, 10, look.shirt);
+    rect(7, 22 - up, 7, 2, look.shirtDark);
     // 종아리를 먼저 그리고 허벅지를 이어 붙인다
-    box(15, 24, 5, 7, PANTS);
-    box(15, 27, 5, 4, SHOES);
-    box(7, 23, 13, 5, PANTS);
+    box(15, 24, 5, 7, look.legs);
+    box(15, 27, 5, 4, look.shoes);
+    box(7, 23, 13, 5, look.skirt ?? look.legs);
     arm(8, 16 - up);
   } else if (sitting) {
     arm(2, 16 - up);
     arm(14, 16 - up);
-    box(5, 15 - up, 10, 10, SHIRT);
+    box(5, 15 - up, 10, 10, look.shirt);
     for (const x of [5, 10]) {
-      box(x, 24, 5, 7, PANTS);
-      box(x, 27, 5, 4, SHOES);
+      box(x, 24, 5, 7, look.legs);
+      box(x, 27, 5, 4, look.shoes);
     }
+    if (look.skirt) box(4, 23, 12, 4, look.skirt);
   } else if (facing === 'side') {
     leg(8 - swing * 3, pose === 1 ? 30 : 31);
     leg(8 + swing * 3, pose === 2 ? 30 : 31);
-    box(6, 15 - up, 9, 10, SHIRT);
-    rect(7, 22 - up, 7, 2, SHIRT_DARK);
+    if (look.skirt) box(5, 22 - up, 11, 5, look.skirt);
+    box(6, 15 - up, 9, 10, look.shirt);
+    rect(7, 22 - up, 7, 2, look.shirtDark);
     arm(8 - swing * 3, 16 - up);
   } else {
     leg(5, pose === 1 ? 29 : 31);
     leg(10, pose === 2 ? 29 : 31);
+    if (look.skirt) box(4, 22 - up, 12, 5, look.skirt);
     arm(2, 16 - up + swing);
     arm(14, 16 - up - swing);
-    box(5, 15 - up, 10, 10, SHIRT);
-    rect(6, 22 - up, 8, 2, SHIRT_DARK);
+    box(5, 15 - up, 10, 10, look.shirt);
+    rect(6, 22 - up, 8, 2, look.shirtDark);
   }
 
-  drawHead(ctx, facing, 1 - up);
+  drawHead(ctx, look, facing, 1 - up);
 }
 
-function drawLying(ctx: CanvasRenderingContext2D, name: LyingFrame) {
+function drawLying(ctx: CanvasRenderingContext2D, look: Look, name: LyingFrame) {
   // 머리를 정수리가 왼쪽으로 가도록 눕힌다. 옆얼굴은 위를 보며, 뒤집으면 아래를 본다
   ctx.save();
   if (name === 'roll-down') ctx.transform(0, 1, 1, 0, -1, 11);
   else ctx.transform(0, -1, 1, 0, -1, 31);
   const facing = name === 'roll-back' ? 'up' : name.startsWith('roll') ? 'side' : 'down';
-  drawHead(ctx, facing, 1, true);
+  drawHead(ctx, look, facing, 1, true);
   ctx.restore();
 
   // 몸은 이불에 덮여 불룩한 모양만 보인다
@@ -205,16 +223,22 @@ function drawLying(ctx: CanvasRenderingContext2D, name: LyingFrame) {
   rect(16, 28, end - 18, 1, 'rgba(150, 100, 75, 0.3)');
 }
 
-function drawHead(ctx: CanvasRenderingContext2D, facing: Facing, top: number, asleep = false) {
+function drawHead(
+  ctx: CanvasRenderingContext2D,
+  look: Look,
+  facing: Facing,
+  top: number,
+  asleep = false,
+) {
   const { rect, box } = createBrush(ctx);
-  box(3, top, 14, 15, facing === 'up' ? HAIR : SKIN);
+  box(3, top, 14, 15, facing === 'up' ? look.hair : SKIN);
   rect(5, top, 10, 1, LINE);
-  rect(4, top + 1, 12, 5, HAIR);
-  rect(6, top + 2, 6, 1, HAIR_LIGHT);
+  rect(4, top + 1, 12, 5, look.hair);
+  rect(6, top + 2, 6, 1, look.hairLight);
   if (facing === 'down') {
-    rect(4, top + 6, 2, 4, HAIR);
-    rect(14, top + 6, 2, 4, HAIR);
-    rect(8, top + 6, 3, 1, HAIR);
+    rect(4, top + 6, 2, 4, look.hair);
+    rect(14, top + 6, 2, 4, look.hair);
+    rect(8, top + 6, 3, 1, look.hair);
     if (asleep) {
       rect(6, top + 9, 3, 1, LINE);
       rect(11, top + 9, 3, 1, LINE);
@@ -226,13 +250,31 @@ function drawHead(ctx: CanvasRenderingContext2D, facing: Facing, top: number, as
     rect(13, top + 11, 2, 1, BLUSH);
     rect(9, top + 12, 2, 1, BLUSH);
   } else if (facing === 'side') {
-    rect(4, top + 6, 6, 7, HAIR);
-    rect(10, top + 6, 2, 2, HAIR);
+    rect(4, top + 6, 6, 7, look.hair);
+    rect(10, top + 6, 2, 2, look.hair);
     rect(9, top + 9, 2, 2, SKIN);
     if (asleep) rect(13, top + 9, 2, 1, LINE);
     else rect(14, top + 8, 1, 3, LINE);
     rect(12, top + 11, 2, 1, BLUSH);
   } else {
-    rect(5, top + 12, 10, 1, HAIR_LIGHT);
+    rect(5, top + 12, 10, 1, look.hairLight);
+  }
+
+  if (!look.longHair) return;
+  // 누우면 이불 밖으로 보이는 만큼만 그린다
+  const length = asleep ? 10 : 15;
+  if (facing === 'down') {
+    for (const x of [2, 14]) {
+      box(x, top + 5, 4, length, look.hair);
+      rect(x + 1, top + 8, 1, length - 6, look.hairLight);
+    }
+  } else if (facing === 'side') {
+    box(2, top + 5, 7, length, look.hair);
+    rect(3, top + 5, 5, 2, look.hair);
+    rect(4, top + 8, 1, length - 6, look.hairLight);
+  } else {
+    box(3, top + 4, 14, length + 1, look.hair);
+    rect(4, top + 4, 12, 2, look.hair);
+    for (const x of [6, 12]) rect(x, top + 8, 1, length - 6, look.hairLight);
   }
 }

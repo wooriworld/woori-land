@@ -70,6 +70,9 @@ export const RESTING_PLACES: readonly RestingPlace[] = [
   },
 ];
 
+export const seatsOf = ({ seat, lower }: RestingPlace): readonly Seat[] =>
+  lower ? [seat, lower.seat] : [seat];
+
 /** 누른 곳(도트)에서 가까운 자리 */
 export const seatAt = ({ seat, lower }: RestingPlace, { y }: Position) =>
   lower && y >= lower.from / DOT ? lower.seat : seat;

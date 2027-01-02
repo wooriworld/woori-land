@@ -25,6 +25,9 @@ jobs:
       - run: npm run typecheck
       - run: npx eslint -c ./eslint.config.js ./src
       - run: npm run build
+        env:
+          QCLI_SUPABASE_URL: ${{ vars.QCLI_SUPABASE_URL }}
+          QCLI_SUPABASE_KEY: ${{ vars.QCLI_SUPABASE_KEY }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist/spa

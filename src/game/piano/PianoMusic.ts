@@ -27,6 +27,8 @@ export class PianoMusic {
   private step = 0;
   private nextTime = 0;
   private presses: Press[] = [];
+  /** 소리를 낼 수 없는 동안 손만 움직이며 연주한 시간 (초) */
+  private silent = 0;
 
   constructor(scene: Scene) {
     // 웹 오디오를 쓸 수 없는 브라우저에서는 소리 없이 지나간다
@@ -36,9 +38,15 @@ export class PianoMusic {
   }
 
   /** 매 프레임 호출한다. playing 이 바뀌면 처음부터 연주하거나 멈춘다 */
-  update(playing: boolean) {
+  update(playing: boolean, delta: number) {
     const { context } = this;
-    if (!context) return;
+    // 화면을 한 번 누르기 전에는 브라우저가 소리를 막으므로 손만 움직인다
+    if (context?.state !== 'running') {
+      this.silent = playing ? this.silent + delta / 1000 : 0;
+      if (context && !playing && this.output) this.stop(context);
+      return;
+    }
+    this.silent = 0;
     if (playing && !this.output) this.start(context);
     if (!playing && this.output) this.stop(context);
     if (!this.output) return;
@@ -58,6 +66,10 @@ export class PianoMusic {
 
   /** 지금 그 손이 건반을 누르고 있는지 */
   isPressing(hand: Hand) {
+    if (this.silent) {
+      const step = (FIRST_STEP + Math.floor(this.silent / STEP_SECONDS)) % STEPS.length;
+      return this.silent % STEP_SECONDS < PRESS_SECONDS && STEPS[step]![hand] !== undefined;
+    }
     const now = this.context?.currentTime ?? 0;
     return this.presses.some((press) => press.hand === hand && press.time <= now);
   }
