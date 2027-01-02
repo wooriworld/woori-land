@@ -6,6 +6,7 @@ import type { Action, ResidentState } from '../net/messages';
 import { Room } from '../net/Room';
 import { PianoMusic } from '../piano/PianoMusic';
 import { CHARACTERS } from '../player/characters';
+import { OUTFITS, type Outfit } from '../player/looks';
 import { Player } from '../player/Player';
 import type { EmbraceStyle } from '../player/playerTexture';
 import { Brain } from './Brain';
@@ -31,12 +32,32 @@ export const VIEW_HEIGHT = (MAP_HEIGHT / DOT) * ZOOM;
 export const CONTROLLED = 'controlled';
 export const MUTED = 'muted';
 
-/** game.events 로 주고받는 이벤트. 상대 캐릭터의 메뉴를 띄울 위치와, 메뉴에서 고른 것 */
+/** game.events 로 주고받는 이벤트. 상대 캐릭터나 옷장에 띄울 메뉴와, 메뉴에서 고른 것 */
 export const MENU = 'menu';
 export const CHOOSE = 'choose';
-export type MenuChoice = EmbraceStyle | 'sleep';
-/** 화면 너비와 높이에 대한 비율 */
-export type MenuPosition = Position;
+export type MenuChoice = EmbraceStyle | 'sleep' | Outfit;
+export interface MenuItem {
+  choice: MenuChoice;
+  label: string;
+  /** 지금 입고 있는 옷인지 */
+  selected?: boolean;
+}
+/** 좌표는 화면 너비와 높이에 대한 비율 */
+export type Menu = Position & { items: readonly MenuItem[] };
+
+const CHARACTER_MENU: readonly MenuItem[] = [
+  { choice: 'kiss', label: 'Kiss' },
+  { choice: 'hug', label: 'Hug' },
+  { choice: 'sleep', label: "Let's sleep" },
+];
+const OUTFIT_LABELS: Record<Outfit, string> = { everyday: 'Everyday', pajamas: 'Pajamas' };
+
+/** 옷을 갈아입을 때 서는 곳. 참고 이미지 좌표 기준 */
+const WARDROBE_FRONT: Position = { x: 1450, y: 1350 };
+/** 마지막으로 입은 옷을 기억하는 localStorage 키의 앞부분 */
+const OUTFIT_KEY = 'woori-land:clothes:';
+
+const isOutfit = (value: unknown): value is Outfit => OUTFITS.some((outfit) => outfit === value);
 
 /** 조종하는 캐릭터 머리 위의 표시 */
 const MARKER = ['#######', '#ooooo#', '.#ooo#.', '..#o#..', '...#...'];
@@ -84,6 +105,8 @@ export class HomeScene extends Scene {
   private navigator!: Navigator;
   /** 메뉴를 띄운 상대 */
   private picked: Resident | undefined;
+  private wardrobe!: GameObjects.Image;
+  private isWardrobeOpen = false;
   private embrace: Embrace | undefined;
   private readonly weather = new SeoulWeather();
   private readonly restingPlaces = new Map<GameObjects.GameObject, RestingPlace>();
@@ -105,6 +128,10 @@ export class HomeScene extends Scene {
       const image = this.paint(`home-${name}`, bounds, draw)
         .setName(name)
         .setDepth((base ?? bounds[3]) / DOT);
+      if (name === 'wardrobe') {
+        this.wardrobe = image;
+        this.makeClickable(image, new Geom.Rectangle(0, 0, image.width, image.height));
+      }
       const place = RESTING_PLACES.find(({ furniture }) => furniture === name);
       if (!place) continue;
       const [x1, y1, x2, y2] = toDots(place.area);
@@ -156,7 +183,8 @@ export class HomeScene extends Scene {
         this.picked = this.residents.find(
           (other) => other !== resident && targets.includes(other.player),
         );
-        if (this.picked) return;
+        this.isWardrobeOpen = !this.picked && targets.includes(this.wardrobe);
+        if (this.picked || this.isWardrobeOpen) return;
         const point = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
         const lamp = this.switchAt(point, targets);
         const place = targets.map((target) => this.restingPlaces.get(target)).find(Boolean);
@@ -178,11 +206,17 @@ export class HomeScene extends Scene {
     this.room.sendAction(resident.id, action);
   }
 
-  /** 메뉴를 띄운 상대와 고른 일을 함께 한다 */
+  /** 메뉴에서 고른 옷으로 갈아입거나, 메뉴를 띄운 상대와 고른 일을 함께 한다 */
   private choose(choice: MenuChoice) {
     const { controlled, picked } = this;
     this.picked = undefined;
-    if (!controlled || !picked) return;
+    this.isWardrobeOpen = false;
+    if (!controlled) return;
+    if (isOutfit(choice)) {
+      this.start(controlled, { kind: 'dress', outfit: choice });
+      return;
+    }
+    if (!picked) return;
     if (choice === 'sleep') {
       this.start(controlled, { kind: 'sleep', partner: picked.id });
       return;
@@ -228,6 +262,12 @@ export class HomeScene extends Scene {
     } else if (action.kind === 'rest') {
       const seat = this.findSeat(action);
       if (seat) player.restOn(seat);
+    } else if (action.kind === 'dress') {
+      const { x, y } = WARDROBE_FRONT;
+      player.walkTo({ x: x / DOT, y: y / DOT }, () => {
+        player.face('right');
+        this.dress(resident, action.outfit);
+      });
     } else {
       const lamp = LAMPS.find(({ name }) => name === action.lamp);
       if (!lamp) return;
@@ -237,6 +277,11 @@ export class HomeScene extends Scene {
         this.turnLamp(lamp, action.on);
       });
     }
+  }
+
+  private dress({ id, player }: Resident, outfit: Outfit) {
+    player.wear(outfit);
+    localStorage.setItem(OUTFIT_KEY + id, outfit);
   }
 
   private findSeat({ furniture, seat }: Extract<Action, { kind: 'rest' }>) {
@@ -267,6 +312,7 @@ export class HomeScene extends Scene {
             x: player.x,
             y: player.y,
             moving: player.isMoving,
+            outfit: player.outfit,
             action,
             turn,
           })),
@@ -280,7 +326,10 @@ export class HomeScene extends Scene {
     const resident = this.residents.find(({ id }) => id === state.id);
     if (!resident) return;
     const { player } = resident;
-    const { action, turn, moving } = state;
+    const { action, turn, moving, outfit } = state;
+    // 같은 일로 걷는 중이면 도착해서 갈아입는다. 이전 버전의 화면은 옷을 알리지 않는다
+    const settled = !moving && !player.isMoving;
+    if (isOutfit(outfit) && (settled || turn !== resident.turn)) this.dress(resident, outfit);
     const drift = Math.hypot(player.x - state.x, player.y - state.y);
     if (turn === resident.turn && (player.isMoving || moving || drift < MAX_DRIFT)) return;
     if (this.embrace?.involves(player)) this.stopEmbrace();
@@ -295,14 +344,18 @@ export class HomeScene extends Scene {
     player.placeAt(state);
     if (action && moving) this.perform(resident, action, turn);
     else if (action?.kind === 'walk' && action.facing) player.face(action.facing);
+    else if (action?.kind === 'dress') player.face('right');
   }
 
   private createResidents() {
     const navigator = createHomeNavigator();
     this.navigator = navigator;
-    const players = CHARACTERS.map(({ id, start, look }) => {
+    const players = CHARACTERS.map(({ id, start, looks }) => {
       const position = { x: start.x / DOT, y: start.y / DOT };
-      return new Player(this, navigator, position, `player-${id}`, look);
+      const player = new Player(this, navigator, position, `player-${id}`, looks);
+      const outfit = localStorage.getItem(OUTFIT_KEY + id);
+      if (isOutfit(outfit)) player.wear(outfit);
+      return player;
     });
     this.residents = players.map((player, i) => ({
       id: CHARACTERS[i]!.id,
@@ -432,16 +485,25 @@ export class HomeScene extends Scene {
     this.updateMenu();
   }
 
-  /** 메뉴가 상대의 머리 위를 따라다니게 한다 */
+  /** 메뉴를 옷장 위나 상대의 머리 위에 띄운다. 상대가 움직이면 따라다닌다 */
   private updateMenu() {
-    const player = this.picked?.player;
-    this.game.events.emit(
-      MENU,
-      player && {
-        x: (player.x * ZOOM) / VIEW_WIDTH,
-        y: ((player.y - 34) * ZOOM) / VIEW_HEIGHT,
-      },
-    );
+    const menuAt = (x: number, y: number, items: readonly MenuItem[]): Menu => ({
+      x: (x * ZOOM) / VIEW_WIDTH,
+      y: (y * ZOOM) / VIEW_HEIGHT,
+      items,
+    });
+    const { picked, controlled, wardrobe } = this;
+    let menu: Menu | undefined;
+    if (picked) menu = menuAt(picked.player.x, picked.player.y - 34, CHARACTER_MENU);
+    else if (controlled && this.isWardrobeOpen) {
+      const items = OUTFITS.map((outfit) => ({
+        choice: outfit,
+        label: OUTFIT_LABELS[outfit],
+        selected: controlled.player.outfit === outfit,
+      }));
+      menu = menuAt(wardrobe.getCenter().x, wardrobe.y, items);
+    }
+    this.game.events.emit(MENU, menu);
   }
 
   /** 아무도 조종하지 않는 캐릭터를 생활하게 한다. 함께 접속했으면 한 화면만 맡는다 */
@@ -482,6 +544,7 @@ export class HomeScene extends Scene {
       this.controlled = this.residents.find((resident) => resident.id === id);
       this.room.identify(this.controlled?.id);
       this.picked = undefined;
+      this.isWardrobeOpen = false;
       // 조종하는 캐릭터가 있을 때 나머지를 누를 수 있다. 자세마다 그림의 크기가 다르다
       for (const resident of this.residents) {
         const { player } = resident;

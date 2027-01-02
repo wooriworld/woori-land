@@ -1,5 +1,4 @@
-import { MAN, WOMAN } from './looks';
-import type { Look } from './playerTexture';
+import { MAN, WOMAN, type Wardrobe } from './looks';
 
 export interface Character {
   id: string;
@@ -7,7 +6,7 @@ export interface Character {
   user: string;
   /** 처음 서 있는 곳. 참고 이미지 좌표 기준 */
   start: { x: number; y: number };
-  look: Look;
+  looks: Wardrobe;
   /** 함께 잘 때 눕는 침대 자리. 0 은 화면 위쪽, 1 은 아래쪽 */
   bedSeat: number;
   /** 피아노를 칠 줄 아는지 */
@@ -19,7 +18,7 @@ export const CHARACTERS: readonly Character[] = [
     id: 'boy',
     user: 'michael',
     start: { x: 560, y: 700 },
-    look: MAN,
+    looks: MAN,
     bedSeat: 1,
     playsPiano: false,
   },
@@ -27,7 +26,7 @@ export const CHARACTERS: readonly Character[] = [
     id: 'girl',
     user: 'woori',
     start: { x: 1120, y: 620 },
-    look: WOMAN,
+    looks: WOMAN,
     bedSeat: 0,
     playsPiano: true,
   },

@@ -16,8 +16,18 @@ const LINE = '#4b302b';
 const PILLOW_ROWS = 16;
 
 /** 캐릭터마다 다른 생김새 */
-export interface Look {
+export interface Body {
   skin: string;
+  /** 머리 그림. 글자마다 colors 의 색으로 찍고 '.' 은 비운다 */
+  head: Record<Facing, readonly string[]>;
+  /** 옆모습에서 눈을 감았을 때 달라지는 줄 */
+  closed: Readonly<Record<number, string>>;
+  /** 잘 때 달라지는 줄 */
+  asleep: Partial<Record<Facing, Readonly<Record<number, string>>>>;
+  colors: Readonly<Record<string, string>>;
+}
+
+export interface Clothes {
   /** 윗옷과 그 그늘 */
   top: string;
   topDark: string;
@@ -35,14 +45,17 @@ export interface Look {
   legs: string;
   shoes: string;
   sole: string;
-  /** 머리 그림. 글자마다 colors 의 색으로 찍고 '.' 은 비운다 */
-  head: Record<Facing, readonly string[]>;
-  /** 옆모습에서 눈을 감았을 때 달라지는 줄 */
-  closed: Readonly<Record<number, string>>;
-  /** 잘 때 달라지는 줄 */
-  asleep: Partial<Record<Facing, Readonly<Record<number, string>>>>;
-  colors: Readonly<Record<string, string>>;
+  /** 윗옷과 바지에 흩어진 무늬 */
+  print?: string;
+  /** 깃과 소매 끝을 두른 선 */
+  piping?: string;
+  /** 앞단추 */
+  buttons?: string;
+  /** 가슴의 리본. 리본이 있으면 윗옷 밑단이 넓게 퍼진다 */
+  ribbon?: string;
 }
+
+export type Look = Body & Clothes;
 
 export const frameName = (facing: Facing, pose: Pose) => `${facing}-${pose}`;
 
@@ -139,6 +152,7 @@ function drawPlaying(
     const hand = pressed ? 30 : 29;
     box(x, 21, 4, hand - 18, look.skin);
     rect(x + 1, 22, 2, look.sleeve === 'long' ? 5 : 2, look.top);
+    if (look.piping) rect(x + 1, 26, 2, 1, look.piping);
   }
   ctx.save();
   ctx.translate(sway, 0);
@@ -169,12 +183,15 @@ function drawFrame(
   const { rect, box } = createBrush(ctx);
   const leg = (x: number, bottom: number) => {
     box(x, 22, 5, bottom - 22, look.legs);
+    if (look.print) rect(x + (x % 2 ? 1 : 3), 25, 1, 1, look.print);
     box(x, bottom - 4, 5, 4, look.shoes);
     rect(x + 1, bottom - 2, 3, 1, look.sole);
   };
   const arm = (x: number, y: number) => {
     box(x, y, 4, 8, look.skin);
     rect(x + 1, y + 1, 2, look.sleeve === 'long' ? 4 : 2, look.top);
+    if (look.print) rect(x + 1, y + 2, 1, 1, look.print);
+    if (look.piping) rect(x + 1, y + 4, 2, 1, look.piping);
   };
 
   // 그림자. 옆으로 앉으면 발밑에만 생기고, 정면으로 앉으면 없다
@@ -200,6 +217,7 @@ function drawFrame(
     rect(16, 29, 3, 1, look.sole);
     box(7, 23, 13, 5, look.skirt ?? look.legs);
     if (look.pleat) rect(9, 25, 9, 1, look.pleat);
+    if (look.print) for (const x of [12, 16]) rect(x, 25, 1, 1, look.print);
     arm(8, 16 - up);
   } else if (sitting) {
     arm(2, 16 - up);
@@ -221,6 +239,7 @@ function drawFrame(
       const reach = pose === 'hug' ? 10 : 7;
       box(10, 18, reach, 4, look.skin);
       rect(11, 19, look.sleeve === 'long' ? reach - 4 : 2, 2, look.top);
+      if (look.piping) rect(6 + reach, 19, 1, 2, look.piping);
     } else {
       arm(8 - swing * 3, 16 - up);
     }
@@ -245,6 +264,14 @@ function drawTorso(ctx: CanvasRenderingContext2D, look: Look, facing: Facing, y:
     box(6, y, 9, height, look.top);
     rect(7, y + height - 2, 7, 1, look.topDark);
     if (look.inner) rect(12, y + 1, 2, height - 2, look.inner);
+    if (look.ribbon) drawHem(ctx, look, 5, y + 6, 11);
+    if (look.print)
+      for (const [dx, dy] of [
+        [7, 4],
+        [12, 5],
+        [13, 2],
+      ] as const)
+        rect(dx, y + dy, 1, 1, look.print);
     if (look.bag) box(5, y + 5, 6, 6, look.bag);
     return;
   }
@@ -252,6 +279,29 @@ function drawTorso(ctx: CanvasRenderingContext2D, look: Look, facing: Facing, y:
   box(5, y, 10, height, look.top);
   rect(6, y + height - 2, 8, 1, look.topDark);
   const front = facing === 'down';
+  if (look.ribbon) drawHem(ctx, look, 4, y + 6, 12);
+  if (look.print) {
+    for (const [dx, dy] of [
+      [6, 4],
+      [13, 3],
+      [7, 7],
+      [12, 6],
+    ] as const) {
+      rect(dx, y + dy, 1, 1, look.print);
+    }
+  }
+  if (front && look.piping) {
+    // 깃. 가운데가 벌어져 목이 보인다
+    rect(6, y + 1, 8, 2, look.top);
+    rect(6, y + 3, 3, 1, look.piping);
+    rect(11, y + 3, 3, 1, look.piping);
+    rect(9, y + 1, 2, 2, look.skin);
+  }
+  if (front && look.buttons) for (const dy of [4, 6, 8]) rect(10, y + dy, 1, 1, look.buttons);
+  if (front && look.ribbon) {
+    for (const x of [8, 11]) rect(x, y + 4, 1, 2, look.ribbon);
+    rect(9, y + 5, 2, 1, look.ribbon);
+  }
   if (front && look.inner) {
     rect(8, y + 1, 4, height - 2, look.inner);
     for (const x of [7, 12]) rect(x, y + 1, 1, height - 2, look.topDark);
@@ -265,6 +315,15 @@ function drawTorso(ctx: CanvasRenderingContext2D, look: Look, facing: Facing, y:
     for (let i = 0; i < 7; i++) rect(front ? 6 + i : 13 - i, y + 1 + i, 1, 1, look.strap);
   }
   if (look.bag) box(front ? 11 : 4, y + 6, 5, 5, look.bag);
+}
+
+/** 아래로 퍼지는 윗옷 밑단 */
+function drawHem(ctx: CanvasRenderingContext2D, look: Look, x: number, y: number, width: number) {
+  const { rect, box } = createBrush(ctx);
+  box(x, y, width, 5, look.top);
+  // 몸통과 이어지도록 윗선을 지운다
+  rect(x + 2, y, width - 4, 1, look.top);
+  for (let fold = x + 3; fold < x + width - 2; fold += 3) rect(fold, y + 2, 1, 2, look.topDark);
 }
 
 function drawSkirt(

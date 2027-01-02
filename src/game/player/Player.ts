@@ -11,9 +11,9 @@ import {
   SIT_FRAME,
   SIT_FRONT_FRAME,
   type Facing,
-  type Look,
   type Sway,
 } from './playerTexture';
+import { DEFAULT_OUTFIT, OUTFITS, type Outfit, type Wardrobe } from './looks';
 
 /** 초당 이동 거리 (도트) */
 const SPEED = 70;
@@ -58,21 +58,30 @@ export class Player extends GameObjects.Sprite {
   private pause = 0;
   /** 쓰고 있거나 쓰러 가는 자리 */
   private claimed: Seat | undefined;
+  private wearing: Outfit = DEFAULT_OUTFIT;
 
   constructor(
     scene: Scene,
     private readonly navigator: Navigator,
     { x, y }: Position,
     /** 텍스처와 애니메이션 이름으로 쓰므로 캐릭터마다 달라야 한다 */
-    key: string,
-    look: Look,
+    private readonly baseKey: string,
+    looks: Wardrobe,
   ) {
-    createPlayerTexture(scene, key, look);
-    super(scene, x, y, key, frameName('down', 0));
+    for (const outfit of OUTFITS) createPlayerTexture(scene, `${baseKey}-${outfit}`, looks[outfit]);
+    super(scene, x, y, `${baseKey}-${DEFAULT_OUTFIT}`, frameName('down', 0));
     this.setOrigin(0.5, 31 / FRAME_HEIGHT).setDepth(y);
     scene.add.existing(this);
 
-    const { walkKey, rollKey, lieKey } = this;
+    for (const outfit of OUTFITS) this.createAnimations(`${baseKey}-${outfit}`);
+  }
+
+  /** 옷마다 텍스처가 달라 움직임도 따로 만든다 */
+  private createAnimations(key: string) {
+    const { scene } = this;
+    const walkKey = (facing: Facing) => `${key}-walk-${facing}`;
+    const rollKey = (direction: 'down' | 'up') => `${key}-roll-${direction}`;
+    const lieKey = `${key}-lie`;
     for (const facing of FACINGS) {
       if (scene.anims.exists(walkKey(facing))) continue;
       scene.anims.create({
@@ -113,6 +122,20 @@ export class Player extends GameObjects.Sprite {
   private readonly walkKey = (facing: Facing) => `${this.texture.key}-walk-${facing}`;
 
   private readonly rollKey = (direction: 'down' | 'up') => `${this.texture.key}-roll-${direction}`;
+
+  get outfit() {
+    return this.wearing;
+  }
+
+  /** 하던 동작을 이어 가며 옷만 갈아입는다 */
+  wear(outfit: Outfit) {
+    if (outfit === this.wearing) return;
+    const before = this.texture.key;
+    const playing = this.anims.isPlaying ? this.anims.currentAnim?.key : undefined;
+    this.wearing = outfit;
+    this.setTexture(`${this.baseKey}-${outfit}`, this.frame.name);
+    if (playing) this.play(this.texture.key + playing.slice(before.length));
+  }
 
   /** onArrive 는 도착했을 때 한 번 불린다. 도중에 다른 곳으로 가면 불리지 않는다 */
   walkTo(target: Position, onArrive?: () => void) {

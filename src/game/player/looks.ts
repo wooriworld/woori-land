@@ -1,17 +1,16 @@
-import type { Look } from './playerTexture';
+import type { Body, Clothes, Look } from './playerTexture';
+
+/** 옷장에서 고를 수 있는 옷 */
+export const OUTFITS = ['pajamas', 'everyday'] as const;
+export type Outfit = (typeof OUTFITS)[number];
+/** 집에서 편하게 입고 있는 옷 */
+export const DEFAULT_OUTFIT: Outfit = 'pajamas';
+export type Wardrobe = Readonly<Record<Outfit, Look>>;
 
 // 머리는 한 글자가 도트 하나이고, 글자의 색은 colors 에 있다. 모두 너비 20
 
-export const MAN: Look = {
+const MAN_BODY: Body = {
   skin: '#f5c191',
-  top: '#d8b892',
-  topDark: '#b48c66',
-  inner: '#f8f1e4',
-  necklace: '#5d5650',
-  sleeve: 'long',
-  legs: '#5d4334',
-  shoes: '#8a7365',
-  sole: '#efe6da',
   colors: {
     K: '#1d191b',
     H: '#343134',
@@ -100,19 +99,9 @@ export const MAN: Look = {
   },
 };
 
-export const WOMAN: Look = {
+const WOMAN_BODY: Body = {
   closed: { 8: '.KHHHHHHHHHHSSSSSK..', 9: '.KHHHHHHSSHSSSEESK..' },
   skin: '#f9cca3',
-  top: '#fbf6ee',
-  topDark: '#d3c6b6',
-  strap: '#8a4e30',
-  bag: '#9c5c38',
-  sleeve: 'short',
-  skirt: '#f2debb',
-  pleat: '#d6b98c',
-  legs: '#f9cca3',
-  shoes: '#cdb39b',
-  sole: '#f3e8da',
   colors: {
     K: '#43251b',
     H: '#7c4b34',
@@ -200,4 +189,48 @@ export const WOMAN: Look = {
       9: '.KHHHHHHSSHSSSEESK..',
     },
   },
+};
+
+/** 갈색 무늬가 있는 크림색 커플 잠옷 */
+const PAJAMAS: Clothes = {
+  top: '#f4e7d6',
+  topDark: '#d8c0a8',
+  print: '#c48d4e',
+  piping: '#c99a88',
+  sleeve: 'long',
+  legs: '#f4e7d6',
+  shoes: '#e3b9a6',
+  sole: '#f8efe6',
+};
+
+export const MAN: Wardrobe = {
+  everyday: {
+    ...MAN_BODY,
+    top: '#d8b892',
+    topDark: '#b48c66',
+    inner: '#f8f1e4',
+    necklace: '#5d5650',
+    sleeve: 'long',
+    legs: '#5d4334',
+    shoes: '#8a7365',
+    sole: '#efe6da',
+  },
+  pajamas: { ...MAN_BODY, ...PAJAMAS, buttons: '#8d6f62' },
+};
+
+export const WOMAN: Wardrobe = {
+  everyday: {
+    ...WOMAN_BODY,
+    top: '#fbf6ee',
+    topDark: '#d3c6b6',
+    strap: '#8a4e30',
+    bag: '#9c5c38',
+    sleeve: 'short',
+    skirt: '#f2debb',
+    pleat: '#d6b98c',
+    legs: '#f9cca3',
+    shoes: '#cdb39b',
+    sole: '#f3e8da',
+  },
+  pajamas: { ...WOMAN_BODY, ...PAJAMAS, ribbon: '#e58f97' },
 };

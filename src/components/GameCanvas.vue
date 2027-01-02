@@ -1,10 +1,17 @@
 <template>
   <div class="game-canvas">
     <div ref="container" class="game" />
-    <div v-if="menu" class="menu" role="menu" :style="menu">
-      <button type="button" role="menuitem" @click="choose('kiss')">Kiss</button>
-      <button type="button" role="menuitem" @click="choose('hug')">Hug</button>
-      <button type="button" role="menuitem" @click="choose('sleep')">Let's sleep</button>
+    <div v-if="menu" class="menu" role="menu" :style="{ left: menu.left, top: menu.top }">
+      <button
+        v-for="{ choice, label, selected } in menu.items"
+        :key="choice"
+        type="button"
+        role="menuitem"
+        :class="{ selected }"
+        @click="choose(choice)"
+      >
+        {{ label }}
+      </button>
     </div>
   </div>
 </template>
@@ -19,7 +26,8 @@ import {
   MENU,
   MUTED,
   type MenuChoice,
-  type MenuPosition,
+  type Menu,
+  type MenuItem,
 } from '@/game/home/HomeScene';
 
 const props = defineProps<{
@@ -29,15 +37,15 @@ const props = defineProps<{
 }>();
 
 const container = useTemplateRef<HTMLDivElement>('container');
-/** 상대 캐릭터를 눌렀을 때 그 머리 위에 띄우는 메뉴의 위치 */
-const menu = ref<{ left: string; top: string }>();
+/** 상대 캐릭터나 옷장을 눌렀을 때 그 위에 띄우는 메뉴 */
+const menu = ref<{ left: string; top: string; items: readonly MenuItem[] }>();
 let game: Game | undefined;
 
 function applyProps() {
   game?.registry.set({ [CONTROLLED]: props.controlled, [MUTED]: props.muted });
 }
 
-function placeMenu(position: MenuPosition | undefined) {
+function placeMenu(position: Menu | undefined) {
   if (!position || !game || !container.value) {
     menu.value = undefined;
     return;
@@ -45,6 +53,7 @@ function placeMenu(position: MenuPosition | undefined) {
   const canvas = game.canvas.getBoundingClientRect();
   const parent = container.value.getBoundingClientRect();
   menu.value = {
+    items: position.items,
     // 가장자리에서도 메뉴가 잘리지 않게 한다
     left: `clamp(110px, ${canvas.left - parent.left + position.x * canvas.width}px, calc(100% - 110px))`,
     top: `${canvas.top - parent.top + position.y * canvas.height}px`,
@@ -102,6 +111,10 @@ onBeforeUnmount(() => {
   font-size: 13px;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.menu button.selected {
+  background: #8a7146;
 }
 
 .menu button:hover {

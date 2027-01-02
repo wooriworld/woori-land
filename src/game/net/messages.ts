@@ -1,5 +1,6 @@
 import type { Position } from '../Navigator';
 import type { Direction } from '../player/Player';
+import type { Outfit } from '../player/looks';
 import type { EmbraceStyle } from '../player/playerTexture';
 
 /** 캐릭터가 하는 일. 모두의 화면에서 같은 일을 하도록 그대로 주고받는다. 좌표는 도트 단위 */
@@ -10,6 +11,8 @@ export type Action =
   /** 상대와 함께 침대로 가서 잔다 */
   | { kind: 'sleep'; partner: string }
   | { kind: 'switch'; lamp: string; on: boolean }
+  /** 옷장에 가서 갈아입는다 */
+  | { kind: 'dress'; outfit: Outfit }
   /** spots 는 다가가는 캐릭터와 상대가 마주 설 자리 */
   | {
       kind: 'embrace';
@@ -23,6 +26,7 @@ export interface ResidentState {
   x: number;
   y: number;
   moving: boolean;
+  outfit: Outfit;
   /** 마지막으로 시작한 일과 그 번호. 번호가 같으면 같은 일을 하고 있는 것이다 */
   action: Action | null;
   turn: string;
