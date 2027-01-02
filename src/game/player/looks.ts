@@ -82,6 +82,7 @@ export const MAN: Look = {
       '...........KKKK.....',
     ],
   },
+  closed: { 10: 'KHHHHHHSSSSSSGEEGK..' },
   // 잘 때는 안경을 벗는다
   asleep: {
     down: {
@@ -100,6 +101,7 @@ export const MAN: Look = {
 };
 
 export const WOMAN: Look = {
+  closed: { 8: '.KHHHHHHHHHHSSSSSK..', 9: '.KHHHHHHSSHSSSEESK..' },
   skin: '#f9cca3',
   top: '#fbf6ee',
   topDark: '#d3c6b6',

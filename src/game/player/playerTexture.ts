@@ -37,6 +37,8 @@ export interface Look {
   sole: string;
   /** 머리 그림. 글자마다 colors 의 색으로 찍고 '.' 은 비운다 */
   head: Record<Facing, readonly string[]>;
+  /** 옆모습에서 눈을 감았을 때 달라지는 줄 */
+  closed: Readonly<Record<number, string>>;
   /** 잘 때 달라지는 줄 */
   asleep: Partial<Record<Facing, Readonly<Record<number, string>>>>;
   colors: Readonly<Record<string, string>>;
@@ -48,6 +50,10 @@ export const frameName = (facing: Facing, pose: Pose) => `${facing}-${pose}`;
 export const SIT_FRAME = 'sit';
 /** 정면을 보고 앉은 모습 */
 export const SIT_FRONT_FRAME = 'sit-front';
+
+/** 상대를 마주 보고 뽀뽀하거나 포옹하는 모습. 오른쪽을 본다 */
+export type EmbraceStyle = 'kiss' | 'hug';
+export const EMBRACE_FRAMES: Record<EmbraceStyle, string> = { kiss: 'kiss', hug: 'hug' };
 
 /** 이불을 덮고 누운 모습. 발이 오른쪽을 향하며, 숨을 쉬듯 번갈아 보여 준다 */
 export const LIE_FRAMES = ['lie-0', 'lie-1'] as const;
@@ -69,7 +75,7 @@ export function createPlayerTexture(scene: Scene, key: string, look: Look) {
   const texture = scene.textures.createCanvas(
     key,
     FRAME_WIDTH * POSES.length,
-    FRAME_HEIGHT * (FACINGS.length + 1 + LYING_FRAMES.length + 4),
+    FRAME_HEIGHT * (FACINGS.length + 1 + LYING_FRAMES.length + 5),
   );
   if (!texture) throw new Error('캐릭터 텍스처를 만들 수 없습니다');
 
@@ -95,6 +101,10 @@ export function createPlayerTexture(scene: Scene, key: string, look: Look) {
   });
   add(SIT_FRAME, 0, FACINGS.length, (ctx) => drawFrame(ctx, look, 'side', 'sit'));
   add(SIT_FRONT_FRAME, 1, FACINGS.length, (ctx) => drawFrame(ctx, look, 'down', 'sit'));
+  // 앉은 모습 아래 줄들이 이어지므로 맨 아래에 둔다
+  const last = FACINGS.length + 1 + LYING_FRAMES.length + 4;
+  add(EMBRACE_FRAMES.kiss, 0, last, (ctx) => drawFrame(ctx, look, 'side', 'kiss'));
+  add(EMBRACE_FRAMES.hug, 1, last, (ctx) => drawFrame(ctx, look, 'side', 'hug'));
   LYING_FRAMES.forEach((name, i) => {
     add(name, 0, FACINGS.length + 1 + i, (ctx) => drawLying(ctx, look, name), LIE_WIDTH);
   });
@@ -150,7 +160,12 @@ function createBrush(ctx: CanvasRenderingContext2D) {
   return { rect, box };
 }
 
-function drawFrame(ctx: CanvasRenderingContext2D, look: Look, facing: Facing, pose: Pose | 'sit') {
+function drawFrame(
+  ctx: CanvasRenderingContext2D,
+  look: Look,
+  facing: Facing,
+  pose: Pose | 'sit' | EmbraceStyle,
+) {
   const { rect, box } = createBrush(ctx);
   const leg = (x: number, bottom: number) => {
     box(x, 22, 5, bottom - 22, look.legs);
@@ -172,7 +187,8 @@ function drawFrame(ctx: CanvasRenderingContext2D, look: Look, facing: Facing, po
   }
 
   // 걸을 때는 몸이 한 도트 들리고, 앉으면 내려간다
-  const up = sitting ? -3 : pose ? 1 : 0;
+  const embracing = pose === 'kiss' || pose === 'hug';
+  const up = sitting ? -3 : pose === 1 || pose === 2 ? 1 : 0;
   const swing = pose === 1 ? 1 : pose === 2 ? -1 : 0;
 
   const torso = 15 - up;
@@ -200,7 +216,14 @@ function drawFrame(ctx: CanvasRenderingContext2D, look: Look, facing: Facing, po
     leg(8 + swing * 3, pose === 2 ? 30 : 31);
     if (look.skirt) drawSkirt(ctx, look, 5, 22 - up, 11, 7);
     drawTorso(ctx, look, facing, torso);
-    arm(8 - swing * 3, 16 - up);
+    if (embracing) {
+      // 상대에게 팔을 뻗는다. 포옹할 때는 등까지 감싼다
+      const reach = pose === 'hug' ? 10 : 7;
+      box(10, 18, reach, 4, look.skin);
+      rect(11, 19, look.sleeve === 'long' ? reach - 4 : 2, 2, look.top);
+    } else {
+      arm(8 - swing * 3, 16 - up);
+    }
   } else {
     leg(5, pose === 1 ? 29 : 31);
     leg(10, pose === 2 ? 29 : 31);
@@ -210,7 +233,7 @@ function drawFrame(ctx: CanvasRenderingContext2D, look: Look, facing: Facing, po
     drawTorso(ctx, look, facing, torso);
   }
 
-  drawHead(ctx, look, facing, 1 - up);
+  drawHead(ctx, look, facing, 1 - up, embracing ? 'closed' : 'open');
 }
 
 /** y 는 어깨의 높이 */
@@ -265,7 +288,7 @@ function drawLying(ctx: CanvasRenderingContext2D, look: Look, name: LyingFrame) 
   if (name === 'roll-down') ctx.transform(0, 1, 1, 0, -1, 11);
   else ctx.transform(0, -1, 1, 0, -1, 31);
   const facing = name === 'roll-back' ? 'up' : name.startsWith('roll') ? 'side' : 'down';
-  drawHead(ctx, look, facing, 1, true);
+  drawHead(ctx, look, facing, 1, 'asleep');
   ctx.restore();
 
   // 몸은 이불에 덮여 불룩한 모양만 보인다
@@ -289,11 +312,12 @@ function drawHead(
   look: Look,
   facing: Facing,
   top: number,
-  asleep = false,
+  eyes: 'open' | 'closed' | 'asleep' = 'open',
 ) {
   const rows = look.head[facing];
-  rows.slice(0, asleep ? PILLOW_ROWS : rows.length).forEach((row, y) => {
-    const dots = (asleep && look.asleep[facing]?.[y]) || row;
+  const changed = { open: undefined, closed: look.closed, asleep: look.asleep[facing] }[eyes];
+  rows.slice(0, eyes === 'asleep' ? PILLOW_ROWS : rows.length).forEach((row, y) => {
+    const dots = changed?.[y] ?? row;
     [...dots].forEach((dot, x) => {
       const color = look.colors[dot];
       if (!color) return;

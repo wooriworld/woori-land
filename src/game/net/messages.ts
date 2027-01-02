@@ -1,12 +1,20 @@
 import type { Position } from '../Navigator';
 import type { Direction } from '../player/Player';
+import type { EmbraceStyle } from '../player/playerTexture';
 
 /** 캐릭터가 하는 일. 모두의 화면에서 같은 일을 하도록 그대로 주고받는다. 좌표는 도트 단위 */
 export type Action =
   | { kind: 'walk'; to: Position; facing?: Direction }
   /** seat 는 가구의 몇 번째 자리인지 */
   | { kind: 'rest'; furniture: string; seat: number }
-  | { kind: 'switch'; lamp: string; on: boolean };
+  | { kind: 'switch'; lamp: string; on: boolean }
+  /** spots 는 다가가는 캐릭터와 상대가 마주 설 자리 */
+  | {
+      kind: 'embrace';
+      style: EmbraceStyle;
+      partner: string;
+      spots: readonly [Position, Position];
+    };
 
 export interface ResidentState {
   id: string;

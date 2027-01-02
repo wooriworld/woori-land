@@ -216,6 +216,12 @@ export class Player extends GameObjects.Sprite {
     this.stand();
   }
 
+  /** 제자리에서 한 방향을 보며 자세를 잡는다 */
+  pose(frame: string, direction: 'left' | 'right') {
+    this.face(direction);
+    this.setFrame(frame);
+  }
+
   isInside([x1, y1, x2, y2]: Area, margin = 0, { x, y }: Position = this) {
     return x >= x1 - margin && x <= x2 + margin && y >= y1 - margin && y <= y2 + margin;
   }
@@ -326,6 +332,11 @@ export class Player extends GameObjects.Sprite {
     this.perch = { floor: seat.standAt, edge: seat.edge, depth: seat.depth };
     this.setDepth(seat.depth + this.y / 1000);
     this.settle(seat);
+  }
+
+  /** 바닥에서의 위치. 가구에 올라가 있으면 내려설 곳 */
+  get ground(): Position {
+    return this.perch?.floor ?? { x: this.x, y: this.y };
   }
 
   /** 가구에 올라가 있는지 */

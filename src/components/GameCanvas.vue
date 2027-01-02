@@ -1,12 +1,19 @@
 <template>
-  <div ref="container" class="game-canvas" />
+  <div class="game-canvas">
+    <div ref="container" class="game" />
+    <div v-if="menu" class="menu" role="menu" :style="menu">
+      <button type="button" role="menuitem" @click="choose('kiss')">Kiss</button>
+      <button type="button" role="menuitem" @click="choose('hug')">Hug</button>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
+import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import type { Game } from 'phaser';
 import { createGame } from '@/game/createGame';
-import { CONTROLLED, MUTED } from '@/game/home/HomeScene';
+import { CONTROLLED, EMBRACE, MENU, MUTED, type MenuPosition } from '@/game/home/HomeScene';
+import type { EmbraceStyle } from '@/game/player/playerTexture';
 
 const props = defineProps<{
   /** 클릭으로 조종할 캐릭터의 ID. 없으면 모두 스스로 생활한다 */
@@ -15,15 +22,35 @@ const props = defineProps<{
 }>();
 
 const container = useTemplateRef<HTMLDivElement>('container');
+/** 상대 캐릭터를 눌렀을 때 그 머리 위에 띄우는 메뉴의 위치 */
+const menu = ref<{ left: string; top: string }>();
 let game: Game | undefined;
 
 function applyProps() {
   game?.registry.set({ [CONTROLLED]: props.controlled, [MUTED]: props.muted });
 }
 
+function placeMenu(position: MenuPosition | undefined) {
+  if (!position || !game || !container.value) {
+    menu.value = undefined;
+    return;
+  }
+  const canvas = game.canvas.getBoundingClientRect();
+  const parent = container.value.getBoundingClientRect();
+  menu.value = {
+    left: `${canvas.left - parent.left + position.x * canvas.width}px`,
+    top: `${canvas.top - parent.top + position.y * canvas.height}px`,
+  };
+}
+
+function choose(style: EmbraceStyle) {
+  game?.events.emit(EMBRACE, style);
+}
+
 onMounted(() => {
   if (!container.value) return;
   game = createGame(container.value);
+  game.events.on(MENU, placeMenu);
   applyProps();
 });
 watch(props, applyProps);
@@ -35,9 +62,41 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .game-canvas {
+  position: relative;
   width: 100%;
   height: 100%;
   overflow: hidden;
   background: #000;
+}
+
+.game {
+  width: 100%;
+  height: 100%;
+}
+
+.menu {
+  position: absolute;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #8a7146;
+  border-radius: 6px;
+  background: rgb(30 24 22 / 90%);
+  transform: translate(-50%, -100%);
+}
+
+.menu button {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: #5b4636;
+  color: #f5ecd9;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.menu button:hover {
+  background: #a8455a;
 }
 </style>

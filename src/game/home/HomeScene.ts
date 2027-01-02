@@ -1,15 +1,17 @@
 import { Geom, Input, Scene, Scenes, type GameObjects } from 'phaser';
-import type { Area, Position } from '../Navigator';
+import { FloatingDots } from '../FloatingDots';
+import type { Area, Navigator, Position } from '../Navigator';
 import { DOT, PixelPen } from '../PixelPen';
 import type { Action, ResidentState } from '../net/messages';
 import { Room } from '../net/Room';
-import { FloatingNotes } from '../piano/FloatingNotes';
 import { PianoMusic } from '../piano/PianoMusic';
 import { CHARACTERS } from '../player/characters';
 import { Player } from '../player/Player';
+import type { EmbraceStyle } from '../player/playerTexture';
 import { Brain } from './Brain';
 import { DayNight } from './DayNight';
 import { Door } from './Door';
+import { Embrace, findMeeting } from './Embrace';
 import { DOOR_STEPS, DOORS } from './doors';
 import { FURNITURE } from './furniture';
 import { drawSwitch, LAMPS, type Lamp } from './lamp';
@@ -28,6 +30,12 @@ export const VIEW_HEIGHT = (MAP_HEIGHT / DOT) * ZOOM;
 /** 게임 registry 의 키. 조종하는 캐릭터의 ID 와 소리를 껐는지 */
 export const CONTROLLED = 'controlled';
 export const MUTED = 'muted';
+
+/** game.events 로 주고받는 이벤트. 상대 캐릭터의 메뉴를 띄울 위치와, 메뉴에서 고른 것 */
+export const MENU = 'menu';
+export const EMBRACE = 'embrace';
+/** 화면 너비와 높이에 대한 비율 */
+export type MenuPosition = Position;
 
 /** 조종하는 캐릭터 머리 위의 표시 */
 const MARKER = ['#######', '#ooooo#', '.#ooo#.', '..#o#..', '...#...'];
@@ -51,6 +59,15 @@ interface Resident {
 const SWAYING = [-1, 0, 1, 0] as const;
 const SWAY_INTERVAL = 600;
 
+const NOTE_SHAPES = [
+  ['..##.', '..#.#', '..#..', '###..', '###..'],
+  ['.#####', '.#...#', '.#...#', '##..##', '##..##'],
+];
+const HEART_SHAPES = [
+  ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'],
+  ['.#.#.', '#####', '.###.', '..#..'],
+];
+
 export class HomeScene extends Scene {
   private residents: readonly Resident[] = [];
   /** 이 화면에서 조종하는 캐릭터 */
@@ -61,7 +78,12 @@ export class HomeScene extends Scene {
   private dayNight!: DayNight;
   private precipitation!: Precipitation;
   private music!: PianoMusic;
-  private notes!: FloatingNotes;
+  private notes!: FloatingDots;
+  private hearts!: FloatingDots;
+  private navigator!: Navigator;
+  /** 메뉴를 띄운 상대 */
+  private picked: Resident | undefined;
+  private embrace: Embrace | undefined;
   private readonly weather = new SeoulWeather();
   private readonly restingPlaces = new Map<GameObjects.GameObject, RestingPlace>();
   private readonly switches = new Map<Lamp, GameObjects.Image>();
@@ -106,7 +128,23 @@ export class HomeScene extends Scene {
     this.marker = this.createMarker();
     this.joinRoom();
     this.music = new PianoMusic(this);
-    this.notes = new FloatingNotes(this);
+    this.notes = new FloatingDots(this, {
+      name: 'note',
+      shapes: NOTE_SHAPES,
+      colors: ['#4b5fa8', '#b0553f', '#3f7f5a'],
+      interval: 420,
+      spread: 12,
+    });
+    this.hearts = new FloatingDots(this, {
+      name: 'heart',
+      shapes: HEART_SHAPES,
+      colors: ['#e8506a', '#f58aa0'],
+      interval: 380,
+      spread: 4,
+    });
+    const embrace = (style: EmbraceStyle) => this.startEmbrace(style);
+    this.game.events.on(EMBRACE, embrace);
+    this.events.once(Scenes.Events.DESTROY, () => this.game.events.off(EMBRACE, embrace));
     // 누를 수 있는 영역이 겹치는 스위치를 모두 받아 가까운 쪽을 고른다
     this.input.setTopOnly(false);
     this.input.on(
@@ -114,6 +152,10 @@ export class HomeScene extends Scene {
       (pointer: Input.Pointer, targets: GameObjects.GameObject[]) => {
         const resident = this.controlled;
         if (!resident) return;
+        this.picked = this.residents.find(
+          (other) => other !== resident && targets.includes(other.player),
+        );
+        if (this.picked) return;
         const point = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
         const lamp = this.switchAt(point, targets);
         const place = targets.map((target) => this.restingPlaces.get(target)).find(Boolean);
@@ -135,8 +177,34 @@ export class HomeScene extends Scene {
     this.room.sendAction(resident.id, action);
   }
 
+  /** 메뉴를 띄운 상대와 뽀뽀하거나 포옹한다 */
+  private startEmbrace(style: EmbraceStyle) {
+    const { controlled, picked } = this;
+    this.picked = undefined;
+    if (!controlled || !picked) return;
+    const spots = findMeeting(this.navigator, controlled.player.ground, picked.player.ground);
+    if (spots) this.start(controlled, { kind: 'embrace', style, partner: picked.id, spots });
+  }
+
+  private stopEmbrace() {
+    this.embrace?.finish();
+    this.embrace = undefined;
+  }
+
   private perform(resident: Resident, action: Action, turn: string) {
     const { player } = resident;
+    if (this.embrace?.involves(player)) this.stopEmbrace();
+    if (action.kind === 'embrace') {
+      const partner = this.residents.find(({ id }) => id === action.partner);
+      if (!partner || partner === resident) return;
+      this.stopEmbrace();
+      // 나중에 들어온 사람에게는 둘이 마주 서러 가는 것으로 알린다
+      [resident, partner].forEach((one, i) => {
+        this.perform(one, { kind: 'walk', to: action.spots[i as 0 | 1] }, turn);
+      });
+      this.embrace = new Embrace(action.style, [player, partner.player], action.spots, this.hearts);
+      return;
+    }
     resident.action = action;
     resident.turn = turn;
     if (action.kind === 'walk') {
@@ -200,6 +268,7 @@ export class HomeScene extends Scene {
     const { action, turn, moving } = state;
     const drift = Math.hypot(player.x - state.x, player.y - state.y);
     if (turn === resident.turn && (player.isMoving || moving || drift < MAX_DRIFT)) return;
+    if (this.embrace?.involves(player)) this.stopEmbrace();
 
     resident.action = action;
     resident.turn = turn;
@@ -215,6 +284,7 @@ export class HomeScene extends Scene {
 
   private createResidents() {
     const navigator = createHomeNavigator();
+    this.navigator = navigator;
     const players = CHARACTERS.map(({ id, start, look }) => {
       const position = { x: start.x / DOT, y: start.y / DOT };
       return new Player(this, navigator, position, `player-${id}`, look);
@@ -335,7 +405,21 @@ export class HomeScene extends Scene {
       if (!this.doors.some((door) => door.isBlocking(player))) player.walk(delta);
     }
     this.playPiano(time, delta);
+    if (this.embrace && !this.embrace.update(time, delta)) this.embrace = undefined;
     this.updateMarker();
+    this.updateMenu();
+  }
+
+  /** 메뉴가 상대의 머리 위를 따라다니게 한다 */
+  private updateMenu() {
+    const player = this.picked?.player;
+    this.game.events.emit(
+      MENU,
+      player && {
+        x: (player.x * ZOOM) / VIEW_WIDTH,
+        y: ((player.y - 34) * ZOOM) / VIEW_HEIGHT,
+      },
+    );
   }
 
   /** 아무도 조종하지 않는 캐릭터를 생활하게 한다. 함께 접속했으면 한 화면만 맡는다 */
@@ -345,6 +429,10 @@ export class HomeScene extends Scene {
     if (tended && !resident.tended) brain.takeOver();
     resident.tended = tended;
     if (!tended) return;
+    if (this.embrace?.involves(player)) {
+      brain.takeOver();
+      return;
+    }
     // 동시에 같은 자리를 골랐으면 비켜 준다
     const clash = this.residents.some(
       (other) =>
@@ -360,6 +448,20 @@ export class HomeScene extends Scene {
     if (this.controlled?.id !== id) {
       this.controlled = this.residents.find((resident) => resident.id === id);
       this.room.identify(this.controlled?.id);
+      this.picked = undefined;
+      // 조종하는 캐릭터가 있을 때 나머지를 누를 수 있다. 자세마다 그림의 크기가 다르다
+      for (const resident of this.residents) {
+        const { player } = resident;
+        if (!this.controlled || resident === this.controlled) player.disableInteractive();
+        else {
+          player.setInteractive({
+            hitArea: new Geom.Rectangle(),
+            hitAreaCallback: (_: unknown, x: number, y: number) =>
+              x >= 0 && x <= player.width && y >= 0 && y <= player.height,
+            useHandCursor: true,
+          });
+        }
+      }
     }
     const muted = this.registry.get(MUTED) === true;
     if (this.sound.mute !== muted) this.sound.mute = muted;
@@ -367,7 +469,7 @@ export class HomeScene extends Scene {
 
   private updateMarker() {
     const player = this.controlled?.player;
-    this.marker.setVisible(player !== undefined && !player.isResting);
+    this.marker.setVisible(player !== undefined && !player.isResting && !this.embrace?.isTogether);
     if (player) this.marker.setPosition(Math.round(player.x), Math.round(player.y) - 36);
   }
 
@@ -380,7 +482,7 @@ export class HomeScene extends Scene {
     const left = music.isPressing('left');
     const right = music.isPressing('right');
     player.playPiano(left, right, SWAYING[Math.floor(time / SWAY_INTERVAL) % SWAYING.length]!);
-    if (left || right) this.notes.rise(player, time);
+    if (left || right) this.notes.rise({ x: player.x, y: player.y - 16 }, time);
   }
 
   private paint(key: string, bounds: Area, draw: (pen: PixelPen) => void) {
