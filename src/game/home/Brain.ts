@@ -2,7 +2,7 @@ import type { Position } from '../Navigator';
 import { DOT } from '../PixelPen';
 import type { Action } from '../net/messages';
 import type { Direction, Player, Seat } from '../player/Player';
-import { RESTING_PLACES, seatsOf } from './seats';
+import { LISTENING_SPOT, RESTING_PLACES, seatsOf } from './seats';
 
 const SECOND = 1000;
 const KST_OFFSET = 9 * 60 * 60 * SECOND;
@@ -40,6 +40,9 @@ const NIGHT_HABITS: typeof DAY_HABITS = {
   bed: { weight: 8, stay: [60, 150] },
 };
 const WANDER_STAY: Range = [3, 8];
+/** 연주가 들리면 들으러 갈 가능성과, 가기 전에 머뭇거리는 시간 (초) */
+const LISTEN_CHANCE = 0.25;
+const LISTEN_DELAY: Range = [2, 6];
 
 const between = ([min, max]: Range) => min + Math.random() * (max - min);
 const pick = <T>(items: readonly T[]) => items[Math.floor(Math.random() * items.length)];
@@ -53,6 +56,9 @@ function isNight() {
 export class Brain {
   /** 지금 하는 일을 마치기까지 남은 시간 (ms) */
   private remaining = between([1, 3]) * SECOND;
+  private heardMusic = false;
+  /** 지금 하는 일을 마치면 연주를 들으러 간다 */
+  private wantsToListen = false;
 
   constructor(
     private readonly player: Player,
@@ -63,9 +69,29 @@ export class Brain {
 
   /** 매 프레임 호출한다. 머무는 시간은 도착한 뒤부터 센다 */
   update(delta: number) {
+    const hearsMusic = !this.playsPiano && this.others.some((player) => player.isAtPiano);
+    if (hearsMusic && !this.heardMusic) this.considerListening();
+    this.heardMusic = hearsMusic;
+    if (!hearsMusic) this.wantsToListen = false;
     if (this.player.isMoving) return;
+    // 연주가 끝날 때까지 듣고, 끝나면 잠시 뒤 다른 일을 한다
+    if (hearsMusic && this.isAtListeningSpot) {
+      this.remaining = between(LISTEN_DELAY) * SECOND;
+      return;
+    }
     this.remaining -= delta;
     if (this.remaining <= 0) this.decide();
+  }
+
+  private get isAtListeningSpot() {
+    const { x, y } = LISTENING_SPOT;
+    return Math.hypot(this.player.x - x, this.player.y - y) < 2;
+  }
+
+  /** 연주가 시작되면 하던 일을 곧 멈추고 들으러 갈지 정한다 */
+  private considerListening() {
+    this.wantsToListen = Math.random() < LISTEN_CHANCE;
+    if (this.wantsToListen) this.remaining = between(LISTEN_DELAY) * SECOND;
   }
 
   /** 직접 조종하다가 손을 뗐을 때, 잠시 그대로 있다가 생활을 이어 간다 */
@@ -85,6 +111,11 @@ export class Brain {
   }
 
   private decide() {
+    if (this.wantsToListen) {
+      this.wantsToListen = false;
+      this.act({ kind: 'listen' });
+      return;
+    }
     const habits = isNight() ? NIGHT_HABITS : DAY_HABITS;
     const choices = RESTING_PLACES.flatMap((place) => {
       const habit = habits[place.furniture];

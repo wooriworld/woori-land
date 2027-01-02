@@ -2,9 +2,11 @@ import { GameObjects, type Scene } from 'phaser';
 import type { Area, Navigator, Position } from '../Navigator';
 import {
   createPlayerTexture,
+  cuddleFrame,
   FACINGS,
   FRAME_HEIGHT,
   frameName,
+  LEAN_FRAMES,
   LIE_FRAMES,
   playFrame,
   ROLL_FRAMES,
@@ -377,6 +379,39 @@ export class Player extends GameObjects.Sprite {
 
   get isResting() {
     return this.seat !== undefined && !this.isMoving;
+  }
+
+  /** 침대에 누워 있는지 */
+  get isLying() {
+    return this.isResting && this.seat?.pose === 'lie';
+  }
+
+  /** 누운 채 상대 쪽으로 shift 만큼 다가가 안는다 */
+  cuddle(toward: 'down' | 'up', shift: number, breath: 0 | 1) {
+    if (!this.seat) return;
+    this.stop();
+    this.setFrame(cuddleFrame(toward, breath));
+    this.setPosition(this.seat.at.x, this.seat.at.y + shift);
+  }
+
+  /** 소파에 앉아 있는지 */
+  get isSitting() {
+    return this.isResting && this.seat?.pose === 'sit';
+  }
+
+  /** 앉은 채 옆 사람 쪽으로 shift 만큼 다가가고, 다 다가가면 어깨에 머리를 기댄다 */
+  lean(toward: 'down' | 'up', shift: number, resting: boolean) {
+    if (!this.seat) return;
+    this.setFrame(resting ? LEAN_FRAMES[toward] : SIT_FRAME);
+    this.setPosition(this.seat.at.x, this.seat.at.y + shift);
+  }
+
+  /** 상대에게 붙어 있다가 제자리로 돌아간다. 이미 일어났으면 그대로 둔다 */
+  returnToSeat() {
+    if (!this.seat || !this.isResting) return;
+    this.setPosition(this.seat.at.x, this.seat.at.y);
+    if (this.seat.pose === 'lie') this.play(this.lieKey);
+    else this.setFrame(SIT_FRAME);
   }
 
   /** 피아노 앞에 앉아 있는지 */

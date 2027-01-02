@@ -11,6 +11,8 @@ export interface Character {
   bedSeat: number;
   /** 피아노를 칠 줄 아는지 */
   playsPiano: boolean;
+  /** 소파에서 상대의 어깨에 기대는 쪽인지 */
+  leans: boolean;
 }
 
 export const CHARACTERS: readonly Character[] = [
@@ -21,6 +23,7 @@ export const CHARACTERS: readonly Character[] = [
     looks: MAN,
     bedSeat: 1,
     playsPiano: false,
+    leans: false,
   },
   {
     id: 'girl',
@@ -29,6 +32,7 @@ export const CHARACTERS: readonly Character[] = [
     looks: WOMAN,
     bedSeat: 0,
     playsPiano: true,
+    leans: true,
   },
 ];
 

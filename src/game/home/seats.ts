@@ -50,6 +50,9 @@ const PIANO_SEAT: Seat = {
   depth: 870 / DOT + 0.5,
 };
 
+/** 연주하는 사람의 옆. 오른쪽을 보고 서서 듣는다 */
+export const LISTENING_SPOT: Position = { x: 1405 / DOT, y: 755 / DOT };
+
 export const RESTING_PLACES: readonly RestingPlace[] = [
   {
     furniture: 'sofa',

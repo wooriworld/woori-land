@@ -8,17 +8,19 @@ import { PianoMusic } from '../piano/PianoMusic';
 import { CHARACTERS } from '../player/characters';
 import { OUTFITS, type Outfit } from '../player/looks';
 import { Player } from '../player/Player';
-import type { EmbraceStyle } from '../player/playerTexture';
+import { LISTEN_FRAMES, type EmbraceStyle } from '../player/playerTexture';
 import { Brain } from './Brain';
+import { Cuddle } from './Cuddle';
 import { DayNight } from './DayNight';
 import { Door } from './Door';
 import { Embrace, findMeeting } from './Embrace';
 import { DOOR_STEPS, DOORS } from './doors';
 import { FURNITURE } from './furniture';
 import { drawSwitch, LAMPS, type Lamp } from './lamp';
-import { RESTING_PLACES, seatAt, seatsOf, type RestingPlace } from './seats';
+import { LISTENING_SPOT, RESTING_PLACES, seatAt, seatsOf, type RestingPlace } from './seats';
 import { drawStructure, MAP_HEIGHT, MAP_WIDTH } from './structure';
 import { Precipitation } from './Precipitation';
+import { TvGlow } from './TvGlow';
 import { createHomeNavigator, toDots } from './walkArea';
 import { SeoulWeather } from './weather';
 
@@ -75,11 +77,22 @@ interface Resident {
   turn: string;
   /** 지금 스스로 생활하도록 이 화면이 돌보고 있는지 */
   tended: boolean;
+  /** 연주를 들으며 좋아하는 중인지 */
+  enjoying: boolean;
 }
 
 /** 연주하며 고개를 까딱이는 순서와 간격 (ms) */
 const SWAYING = [-1, 0, 1, 0] as const;
 const SWAY_INTERVAL = 600;
+
+/** 연주를 들을 때의 동작과 간격 (ms). 고개를 까딱이다가 손뼉을 친다 */
+const { still, nod, clap } = LISTEN_FRAMES;
+const ENJOYING = [
+  ...[still, nod, still, nod, still, nod, still, nod],
+  ...[still, nod, still, nod, still, nod, still, nod],
+  ...[clap, still, clap, still, clap, still, clap, still],
+];
+const ENJOY_INTERVAL = 300;
 
 const NOTE_SHAPES = [
   ['..##.', '..#.#', '..#..', '###..', '###..'],
@@ -108,6 +121,9 @@ export class HomeScene extends Scene {
   private wardrobe!: GameObjects.Image;
   private isWardrobeOpen = false;
   private embrace: Embrace | undefined;
+  private cuddle!: Cuddle;
+  private tvGlow!: TvGlow;
+  private listenerHearts!: FloatingDots;
   private readonly weather = new SeoulWeather();
   private readonly restingPlaces = new Map<GameObjects.GameObject, RestingPlace>();
   private readonly switches = new Map<Lamp, GameObjects.Image>();
@@ -170,6 +186,13 @@ export class HomeScene extends Scene {
       interval: 380,
       spread: 4,
     });
+    this.listenerHearts = this.createSoftHearts('listener-heart');
+    this.cuddle = new Cuddle(
+      this.residents.map(({ player }) => player),
+      this.residents[CHARACTERS.findIndex(({ leans }) => leans)]?.player,
+      this.createSoftHearts('cuddle-heart'),
+    );
+    this.tvGlow = new TvGlow(this);
     const choose = (choice: MenuChoice) => this.choose(choice);
     this.game.events.on(CHOOSE, choose);
     this.events.once(Scenes.Events.DESTROY, () => this.game.events.off(CHOOSE, choose));
@@ -262,6 +285,8 @@ export class HomeScene extends Scene {
     } else if (action.kind === 'rest') {
       const seat = this.findSeat(action);
       if (seat) player.restOn(seat);
+    } else if (action.kind === 'listen') {
+      player.walkTo(LISTENING_SPOT, () => player.face('right'));
     } else if (action.kind === 'dress') {
       const { x, y } = WARDROBE_FRONT;
       player.walkTo({ x: x / DOT, y: y / DOT }, () => {
@@ -344,7 +369,7 @@ export class HomeScene extends Scene {
     player.placeAt(state);
     if (action && moving) this.perform(resident, action, turn);
     else if (action?.kind === 'walk' && action.facing) player.face(action.facing);
-    else if (action?.kind === 'dress') player.face('right');
+    else if (action?.kind === 'dress' || action?.kind === 'listen') player.face('right');
   }
 
   private createResidents() {
@@ -369,6 +394,7 @@ export class HomeScene extends Scene {
       action: null,
       turn: '',
       tended: true,
+      enjoying: false,
     }));
   }
 
@@ -395,8 +421,8 @@ export class HomeScene extends Scene {
     const seats = seatsOf(place);
     const character = CHARACTERS.find(({ id }) => id === resident.id);
     if (seat.pose === 'play' && !character?.playsPiano) {
-      // 피아노를 칠 줄 모르면 앞에 가서 보기만 한다
-      this.start(resident, { kind: 'walk', to: seat.standAt, facing: 'down' });
+      // 피아노를 칠 줄 모르면 옆에 가서 듣는다
+      this.start(resident, { kind: 'listen' });
       return;
     }
     const occupant = this.residents.find(
@@ -480,7 +506,10 @@ export class HomeScene extends Scene {
       if (!this.doors.some((door) => door.isBlocking(player))) player.walk(delta);
     }
     this.playPiano(time, delta);
+    this.enjoyMusic(time);
     if (this.embrace && !this.embrace.update(time, delta)) this.embrace = undefined;
+    this.cuddle.update(time, delta);
+    this.tvGlow.update(this.cuddle.isWatchingTv, time, delta);
     this.updateMarker();
     this.updateMenu();
   }
@@ -579,6 +608,33 @@ export class HomeScene extends Scene {
     const right = music.isPressing('right');
     player.playPiano(left, right, SWAYING[Math.floor(time / SWAY_INTERVAL) % SWAYING.length]!);
     if (left || right) this.notes.rise({ x: player.x, y: player.y - 16 }, time);
+  }
+
+  /** 피아노 옆에서 듣는 캐릭터가 리듬을 타며 좋아한다 */
+  private enjoyMusic(time: number) {
+    for (const resident of this.residents) {
+      const { player, action } = resident;
+      const enjoying =
+        action?.kind === 'listen' &&
+        !player.isMoving &&
+        this.residents.some((other) => other !== resident && other.player.isAtPiano);
+      if (enjoying) {
+        player.pose(ENJOYING[Math.floor(time / ENJOY_INTERVAL) % ENJOYING.length]!, 'right');
+        this.listenerHearts.rise({ x: player.x, y: player.y - 32 }, time);
+      } else if (resident.enjoying && !player.isMoving) player.face('right');
+      resident.enjoying = enjoying;
+    }
+  }
+
+  /** 천천히 하나씩 떠오르는 하트 */
+  private createSoftHearts(name: string) {
+    return new FloatingDots(this, {
+      name,
+      shapes: HEART_SHAPES,
+      colors: ['#e8506a', '#f58aa0'],
+      interval: 2200,
+      spread: 3,
+    });
   }
 
   private paint(key: string, bounds: Area, draw: (pen: PixelPen) => void) {

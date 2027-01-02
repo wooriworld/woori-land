@@ -11,6 +11,8 @@ export type Action =
   /** 상대와 함께 침대로 가서 잔다 */
   | { kind: 'sleep'; partner: string }
   | { kind: 'switch'; lamp: string; on: boolean }
+  /** 피아노 옆에 가서 연주를 듣는다 */
+  | { kind: 'listen' }
   /** 옷장에 가서 갈아입는다 */
   | { kind: 'dress'; outfit: Outfit }
   /** spots 는 다가가는 캐릭터와 상대가 마주 설 자리 */

@@ -61,12 +61,19 @@ export const frameName = (facing: Facing, pose: Pose) => `${facing}-${pose}`;
 
 /** 오른쪽을 보고 앉은 모습 */
 export const SIT_FRAME = 'sit';
+/** 앉아서 옆 사람의 어깨에 머리를 기댄 모습. 기대는 쪽이 화면 아래인지 위인지에 따라 다르다 */
+export const LEAN_FRAMES = { down: 'lean-down', up: 'lean-up' } as const;
+/** 기댈 때 머리가 내려가거나 올라가는 거리 */
+const HEAD_TILT = { down: 3, up: -2 } as const;
 /** 정면을 보고 앉은 모습 */
 export const SIT_FRONT_FRAME = 'sit-front';
 
 /** 상대를 마주 보고 뽀뽀하거나 포옹하는 모습. 오른쪽을 본다 */
 export type EmbraceStyle = 'kiss' | 'hug';
 export const EMBRACE_FRAMES: Record<EmbraceStyle, string> = { kiss: 'kiss', hug: 'hug' };
+
+/** 눈을 감고 음악을 듣는 모습. 고개를 까딱이거나 손뼉을 친다. 오른쪽을 본다 */
+export const LISTEN_FRAMES = { still: 'listen-0', nod: 'listen-1', clap: 'clap' } as const;
 
 /** 이불을 덮고 누운 모습. 발이 오른쪽을 향하며, 숨을 쉬듯 번갈아 보여 준다 */
 export const LIE_FRAMES = ['lie-0', 'lie-1'] as const;
@@ -80,15 +87,28 @@ export const playFrame = (left: boolean, right: boolean, sway: Sway) =>
 
 /** 누운 채 화면 아래로 구를 때 차례로 보이는 모습. 위로 구를 때는 거꾸로 쓴다 */
 export const ROLL_FRAMES = ['roll-down', 'roll-back', 'roll-up'] as const;
-type LyingFrame = (typeof LIE_FRAMES)[number] | (typeof ROLL_FRAMES)[number];
-const LYING_FRAMES: readonly LyingFrame[] = [...LIE_FRAMES, ...ROLL_FRAMES];
+
+/** 누운 채 상대를 마주 보고 안은 모습. 아래쪽에 누운 캐릭터(up)가 상대에게 팔을 두른다 */
+export const cuddleFrame = (toward: 'down' | 'up', breath: 0 | 1) =>
+  `cuddle-${toward}-${breath}` as const;
+
+type LyingFrame =
+  (typeof LIE_FRAMES)[number] | (typeof ROLL_FRAMES)[number] | ReturnType<typeof cuddleFrame>;
+const LYING_FRAMES: readonly LyingFrame[] = [
+  ...LIE_FRAMES,
+  ...ROLL_FRAMES,
+  cuddleFrame('down', 0),
+  cuddleFrame('down', 1),
+  cuddleFrame('up', 0),
+  cuddleFrame('up', 1),
+];
 
 export function createPlayerTexture(scene: Scene, key: string, look: Look) {
   if (scene.textures.exists(key)) return;
   const texture = scene.textures.createCanvas(
     key,
     FRAME_WIDTH * POSES.length,
-    FRAME_HEIGHT * (FACINGS.length + 1 + LYING_FRAMES.length + 5),
+    FRAME_HEIGHT * (FACINGS.length + 1 + LYING_FRAMES.length + 6),
   );
   if (!texture) throw new Error('캐릭터 텍스처를 만들 수 없습니다');
 
@@ -114,10 +134,17 @@ export function createPlayerTexture(scene: Scene, key: string, look: Look) {
   });
   add(SIT_FRAME, 0, FACINGS.length, (ctx) => drawFrame(ctx, look, 'side', 'sit'));
   add(SIT_FRONT_FRAME, 1, FACINGS.length, (ctx) => drawFrame(ctx, look, 'down', 'sit'));
+  add(LEAN_FRAMES.down, 2, FACINGS.length, (ctx) =>
+    drawFrame(ctx, look, 'side', 'sit', HEAD_TILT.down),
+  );
   // 앉은 모습 아래 줄들이 이어지므로 맨 아래에 둔다
   const last = FACINGS.length + 1 + LYING_FRAMES.length + 4;
   add(EMBRACE_FRAMES.kiss, 0, last, (ctx) => drawFrame(ctx, look, 'side', 'kiss'));
   add(EMBRACE_FRAMES.hug, 1, last, (ctx) => drawFrame(ctx, look, 'side', 'hug'));
+  add(LISTEN_FRAMES.still, 0, last + 1, (ctx) => drawFrame(ctx, look, 'side', 'listen'));
+  add(LISTEN_FRAMES.nod, 1, last + 1, (ctx) => drawFrame(ctx, look, 'side', 'listen', 1));
+  add(LISTEN_FRAMES.clap, 2, last + 1, (ctx) => drawFrame(ctx, look, 'side', 'clap'));
+  add(LEAN_FRAMES.up, 2, last, (ctx) => drawFrame(ctx, look, 'side', 'sit', HEAD_TILT.up));
   LYING_FRAMES.forEach((name, i) => {
     add(name, 0, FACINGS.length + 1 + i, (ctx) => drawLying(ctx, look, name), LIE_WIDTH);
   });
@@ -178,7 +205,8 @@ function drawFrame(
   ctx: CanvasRenderingContext2D,
   look: Look,
   facing: Facing,
-  pose: Pose | 'sit' | EmbraceStyle,
+  pose: Pose | 'sit' | 'listen' | 'clap' | EmbraceStyle,
+  tilt = 0,
 ) {
   const { rect, box } = createBrush(ctx);
   const leg = (x: number, bottom: number) => {
@@ -204,7 +232,7 @@ function drawFrame(
   }
 
   // 걸을 때는 몸이 한 도트 들리고, 앉으면 내려간다
-  const embracing = pose === 'kiss' || pose === 'hug';
+  const reaching = pose === 'kiss' || pose === 'hug' || pose === 'clap';
   const up = sitting ? -3 : pose === 1 || pose === 2 ? 1 : 0;
   const swing = pose === 1 ? 1 : pose === 2 ? -1 : 0;
 
@@ -234,8 +262,8 @@ function drawFrame(
     leg(8 + swing * 3, pose === 2 ? 30 : 31);
     if (look.skirt) drawSkirt(ctx, look, 5, 22 - up, 11, 7);
     drawTorso(ctx, look, facing, torso);
-    if (embracing) {
-      // 상대에게 팔을 뻗는다. 포옹할 때는 등까지 감싼다
+    if (reaching) {
+      // 앞으로 팔을 뻗는다. 포옹할 때는 상대의 등까지 감싼다
       const reach = pose === 'hug' ? 10 : 7;
       box(10, 18, reach, 4, look.skin);
       rect(11, 19, look.sleeve === 'long' ? reach - 4 : 2, 2, look.top);
@@ -252,7 +280,7 @@ function drawFrame(
     drawTorso(ctx, look, facing, torso);
   }
 
-  drawHead(ctx, look, facing, 1 - up, embracing ? 'closed' : 'open');
+  drawHead(ctx, look, facing, 1 - up + tilt, reaching || pose === 'listen' ? 'closed' : 'open');
 }
 
 /** y 는 어깨의 높이 */
@@ -344,16 +372,16 @@ function drawSkirt(
 function drawLying(ctx: CanvasRenderingContext2D, look: Look, name: LyingFrame) {
   // 머리를 정수리가 왼쪽으로 가도록 눕힌다. 옆얼굴은 위를 보며, 뒤집으면 아래를 본다
   ctx.save();
-  if (name === 'roll-down') ctx.transform(0, 1, 1, 0, -1, 11);
+  if (name === 'roll-down' || name.startsWith('cuddle-down')) ctx.transform(0, 1, 1, 0, -1, 11);
   else ctx.transform(0, -1, 1, 0, -1, 31);
-  const facing = name === 'roll-back' ? 'up' : name.startsWith('roll') ? 'side' : 'down';
+  const facing = name === 'roll-back' ? 'up' : /^(roll|cuddle)/.test(name) ? 'side' : 'down';
   drawHead(ctx, look, facing, 1, 'asleep');
   ctx.restore();
 
   // 몸은 이불에 덮여 불룩한 모양만 보인다
   const { rect } = createBrush(ctx);
   // 숨을 들이쉬거나 등을 보일 때는 이불이 한 도트 부푼다
-  const top = name === 'lie-1' || name === 'roll-back' ? 13 : 14;
+  const top = name.endsWith('-1') || name === 'roll-back' ? 13 : 14;
   const edge = 'rgba(150, 100, 75, 0.45)';
   const end = LIE_WIDTH - 1;
   rect(16, top, end - 18, 1, edge);
@@ -364,6 +392,19 @@ function drawLying(ctx: CanvasRenderingContext2D, look: Look, name: LyingFrame) 
   rect(16, top + 1, end - 18, 2, 'rgba(255, 255, 255, 0.6)');
   rect(16, 26, end - 17, 2, 'rgba(150, 100, 75, 0.2)');
   rect(16, 28, end - 18, 1, 'rgba(150, 100, 75, 0.3)');
+
+  if (name.startsWith('cuddle-up')) {
+    // 이불 위로 상대의 등까지 팔을 두른다
+    const arm = (color: string, from: number, to: number, x: number, width: number) => {
+      for (let i = from; i <= to; i++) rect(17 + Math.floor(i / 3) + x, 21 - i, width, 1, color);
+    };
+    arm(LINE, 0, 16, 0, 6);
+    arm(LINE, 17, 17, 1, 4);
+    arm(look.skin, 0, 16, 1, 4);
+    arm(look.top, 0, look.sleeve === 'long' ? 12 : 4, 1, 4);
+    if (look.piping) arm(look.piping, 12, 12, 1, 4);
+    if (look.print) for (const i of [3, 8]) arm(look.print, i, i, 2 + (i % 2), 1);
+  }
 }
 
 function drawHead(
