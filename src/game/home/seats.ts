@@ -2,16 +2,15 @@ import type { Area, Position } from '../Navigator';
 import { DOT } from '../PixelPen';
 import type { Seat } from '../player/Player';
 
-/** 누르면 앉거나 눕는 가구. 좌표는 참고 이미지 기준 */
+/** 누르면 앉거나 눕거나 연주하는 가구. 좌표는 참고 이미지 기준 */
 export interface RestingPlace {
   /** FURNITURE 의 name */
   furniture: string;
   /** 누를 수 있는 영역 */
   area: Area;
-  /** 위쪽 자리와 아래쪽 자리, 그 경계의 y */
-  upper: Seat;
-  lower: Seat;
-  seam: number;
+  seat: Seat;
+  /** 자리가 둘이면 아래쪽 자리와, 그 자리가 시작하는 y */
+  lower?: { from: number; seat: Seat };
 }
 
 /** 다리가 좌판 앞으로 내려오도록 앞쪽에 걸터앉는다 */
@@ -41,23 +40,36 @@ const bedSeat = (y: number): Seat => ({
   depth: 700 / DOT + 0.5,
 });
 
+/** 건반 앞에 앉는다. 다리는 피아노에 가려진다 */
+const PIANO_SEAT: Seat = {
+  at: { x: 1510 / DOT, y: 785 / DOT },
+  standAt: { x: 1510 / DOT, y: 715 / DOT },
+  pose: 'play',
+  facing: 'right',
+  // 피아노(바닥 기준 y 870)보다 앞에 그려 손이 건반 위로 보인다
+  depth: 870 / DOT + 0.5,
+};
+
 export const RESTING_PLACES: readonly RestingPlace[] = [
   {
     furniture: 'sofa',
     area: [95, 335, 330, 640],
-    upper: sofaSeat(475),
-    lower: sofaSeat(560),
-    seam: 505,
+    seat: sofaSeat(475),
+    lower: { from: 505, seat: sofaSeat(560) },
   },
   {
     furniture: 'bed',
     area: [1247, 333, 1669, 685],
-    upper: bedSeat(470),
-    lower: bedSeat(575),
-    seam: 472,
+    seat: bedSeat(470),
+    lower: { from: 472, seat: bedSeat(575) },
+  },
+  {
+    furniture: 'keyboard-piano',
+    area: [1350, 720, 1670, 865],
+    seat: PIANO_SEAT,
   },
 ];
 
 /** 누른 곳(도트)에서 가까운 자리 */
-export const seatAt = ({ upper, lower, seam }: RestingPlace, { y }: Position) =>
-  y < seam / DOT ? upper : lower;
+export const seatAt = ({ seat, lower }: RestingPlace, { y }: Position) =>
+  lower && y >= lower.from / DOT ? lower.seat : seat;

@@ -1,6 +1,8 @@
 import { Geom, Input, Scene, type GameObjects } from 'phaser';
 import type { Area, Position } from '../Navigator';
 import { DOT, PixelPen } from '../PixelPen';
+import { FloatingNotes } from '../piano/FloatingNotes';
+import { PianoMusic } from '../piano/PianoMusic';
 import { Player } from '../player/Player';
 import { DayNight } from './DayNight';
 import { Door } from './Door';
@@ -22,11 +24,17 @@ export const VIEW_HEIGHT = (MAP_HEIGHT / DOT) * ZOOM;
 /** 캐릭터가 처음 서 있는 곳 (거실 가운데) */
 const START = { x: 560 / DOT, y: 700 / DOT };
 
+/** 연주하며 고개를 까딱이는 순서와 간격 (ms) */
+const SWAYING = [-1, 0, 1, 0] as const;
+const SWAY_INTERVAL = 600;
+
 export class HomeScene extends Scene {
   private player!: Player;
   private doors: Door[] = [];
   private dayNight!: DayNight;
   private precipitation!: Precipitation;
+  private music!: PianoMusic;
+  private notes!: FloatingNotes;
   private readonly weather = new SeoulWeather();
   private readonly restingPlaces = new Map<GameObjects.GameObject, RestingPlace>();
   private readonly switches = new Map<Lamp, GameObjects.Image>();
@@ -68,6 +76,8 @@ export class HomeScene extends Scene {
     this.dayNight = new DayNight(this);
     this.precipitation = new Precipitation(this);
     this.player = new Player(this, createHomeNavigator(), START);
+    this.music = new PianoMusic(this);
+    this.notes = new FloatingNotes(this);
     // 누를 수 있는 영역이 겹치는 스위치를 모두 받아 가까운 쪽을 고른다
     this.input.setTopOnly(false);
     this.input.on(
@@ -142,6 +152,18 @@ export class HomeScene extends Scene {
     for (const door of this.doors) door.react(this.player, delta);
     // 문이 다 열릴 때까지 문 앞에서 기다린다
     if (!this.doors.some((door) => door.isBlocking(this.player))) this.player.walk(delta);
+    this.playPiano(time);
+  }
+
+  /** 피아노 앞에 앉아 있는 동안 음악에 맞춰 손을 움직인다 */
+  private playPiano(time: number) {
+    const { player, music } = this;
+    music.update(player.isAtPiano);
+    if (!player.isAtPiano) return;
+    const left = music.isPressing('left');
+    const right = music.isPressing('right');
+    player.playPiano(left, right, SWAYING[Math.floor(time / SWAY_INTERVAL) % SWAYING.length]!);
+    if (left || right) this.notes.rise(player, time);
   }
 
   private paint(key: string, bounds: Area, draw: (pen: PixelPen) => void) {

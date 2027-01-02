@@ -6,11 +6,13 @@ import {
   FRAME_HEIGHT,
   frameName,
   LIE_FRAMES,
+  playFrame,
   PLAYER_TEXTURE,
   ROLL_FRAMES,
   SIT_FRAME,
   SIT_FRONT_FRAME,
   type Facing,
+  type Sway,
 } from './playerTexture';
 
 /** 초당 이동 거리 (도트) */
@@ -28,7 +30,7 @@ const ROLL_SPEED = 30;
 const rollKey = (direction: 'down' | 'up') => `player-roll-${direction}`;
 const walkKey = (facing: Facing) => `player-walk-${facing}`;
 
-/** 앉거나 누울 수 있는 자리. 좌표는 도트 단위 */
+/** 앉거나 눕거나 연주하는 자리. 좌표는 도트 단위 */
 export interface Seat {
   /** 앉거나 누웠을 때의 위치. 앉으면 발, 누우면 몸 가운데 */
   at: Position;
@@ -36,7 +38,7 @@ export interface Seat {
   standAt: Position;
   /** 오르내릴 때 걸터앉는 끝자리. 여기서 at 까지는 앉은 채로 오간다 */
   edge?: Position;
-  pose: 'sit' | 'lie';
+  pose: 'sit' | 'lie' | 'play';
   /** 앉아서 바라보는 방향. 누우면 발이 향하는 방향 */
   facing: 'left' | 'right';
   /** 자리에 있는 동안의 depth. 가구보다 앞에 보여야 한다 */
@@ -159,6 +161,11 @@ export class Player extends GameObjects.Sprite {
   /** 자리에 앉는다. 누울 자리면 잠시 뒤 눕는다 */
   private settle(seat: Seat) {
     this.face(seat.facing);
+    if (seat.pose === 'play') {
+      this.setFlipX(false);
+      this.playPiano(false, false, 0);
+      return;
+    }
     this.setFrame(SIT_FRAME);
     if (seat.pose === 'lie') this.play({ key: LIE_KEY, delay: LIE_DOWN_DELAY });
   }
@@ -277,6 +284,16 @@ export class Player extends GameObjects.Sprite {
       }
     }
     this.play(walkKey(this.facing), true);
+  }
+
+  /** 피아노 앞에 앉아 있는지 */
+  get isAtPiano() {
+    return this.seat?.pose === 'play' && !this.path.length;
+  }
+
+  /** 누르고 있는 손과 고개를 기울인 방향에 맞춰 자세를 바꾼다 */
+  playPiano(left: boolean, right: boolean, sway: Sway) {
+    this.setFrame(playFrame(left, right, sway));
   }
 
   private sitFront() {

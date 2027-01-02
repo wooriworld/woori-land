@@ -33,6 +33,12 @@ export const SIT_FRONT_FRAME = 'sit-front';
 export const LIE_FRAMES = ['lie-0', 'lie-1'] as const;
 const LIE_WIDTH = 46;
 
+/** 피아노를 치는 모습. 누르고 있는 손과 고개를 기울인 방향마다 하나씩 있다 */
+const SWAYS = [-1, 0, 1] as const;
+export type Sway = (typeof SWAYS)[number];
+export const playFrame = (left: boolean, right: boolean, sway: Sway) =>
+  `play-${Number(left)}${Number(right)}-${sway}`;
+
 /** 누운 채 화면 아래로 구를 때 차례로 보이는 모습. 위로 구를 때는 거꾸로 쓴다 */
 export const ROLL_FRAMES = ['roll-down', 'roll-back', 'roll-up'] as const;
 type LyingFrame = (typeof LIE_FRAMES)[number] | (typeof ROLL_FRAMES)[number];
@@ -43,7 +49,7 @@ export function createPlayerTexture(scene: Scene) {
   const texture = scene.textures.createCanvas(
     PLAYER_TEXTURE,
     FRAME_WIDTH * POSES.length,
-    FRAME_HEIGHT * (FACINGS.length + 1 + LYING_FRAMES.length),
+    FRAME_HEIGHT * (FACINGS.length + 1 + LYING_FRAMES.length + 4),
   );
   if (!texture) throw new Error('캐릭터 텍스처를 만들 수 없습니다');
 
@@ -72,7 +78,34 @@ export function createPlayerTexture(scene: Scene) {
   LYING_FRAMES.forEach((name, i) => {
     add(name, 0, FACINGS.length + 1 + i, (ctx) => drawLying(ctx, name), LIE_WIDTH);
   });
+  [false, true].forEach((left, i) => {
+    [false, true].forEach((right, j) => {
+      const row = FACINGS.length + 1 + LYING_FRAMES.length + i * 2 + j;
+      SWAYS.forEach((sway, col) => {
+        add(playFrame(left, right, sway), col, row, (ctx) => drawPlaying(ctx, left, right, sway));
+      });
+    });
+  });
   texture.refresh();
+}
+
+/** 건반에 손을 올리고 앉은 모습. 다리는 피아노에 가려 그리지 않는다 */
+function drawPlaying(ctx: CanvasRenderingContext2D, left: boolean, right: boolean, sway: Sway) {
+  const { rect, box } = createBrush(ctx);
+  box(5, 20, 10, 10, SHIRT);
+  // 화면을 보고 앉아 있어 왼손이 화면 오른쪽에 온다
+  for (const [x, pressed] of [
+    [2, right],
+    [14, left],
+  ] as const) {
+    const hand = pressed ? 30 : 29;
+    box(x, 21, 4, hand - 18, SHIRT);
+    rect(x + 1, hand, 2, 2, SKIN);
+  }
+  ctx.save();
+  ctx.translate(sway, 0);
+  drawHead(ctx, 'down', 6);
+  ctx.restore();
 }
 
 function createBrush(ctx: CanvasRenderingContext2D) {
