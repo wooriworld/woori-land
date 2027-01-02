@@ -12,21 +12,34 @@ const POSES = [0, 1, 2] as const;
 type Pose = (typeof POSES)[number];
 
 const LINE = '#4b302b';
-const SKIN = '#f8d6b4';
-const BLUSH = '#eda68e';
+/** 눕히면 이불에 덮이지 않고 보이는 머리의 줄 수 */
+const PILLOW_ROWS = 16;
 
 /** 캐릭터마다 다른 생김새 */
 export interface Look {
-  hair: string;
-  hairLight: string;
-  longHair?: boolean;
-  shirt: string;
-  shirtDark: string;
-  /** 치마를 입었으면 그 색 */
+  skin: string;
+  /** 윗옷과 그 그늘 */
+  top: string;
+  topDark: string;
+  /** 앞이 열린 윗옷이면 안에 입은 옷의 색 */
+  inner?: string;
+  necklace?: string;
+  sleeve: 'long' | 'short';
+  /** 어깨에 가로질러 멘 가방의 끈과 가방 */
+  strap?: string;
+  bag?: string;
+  /** 치마와 그 주름. 없으면 바지를 입는다 */
   skirt?: string;
+  pleat?: string;
   /** 바지나 맨다리 색 */
   legs: string;
   shoes: string;
+  sole: string;
+  /** 머리 그림. 글자마다 colors 의 색으로 찍고 '.' 은 비운다 */
+  head: Record<Facing, readonly string[]>;
+  /** 잘 때 달라지는 줄 */
+  asleep: Partial<Record<Facing, Readonly<Record<number, string>>>>;
+  colors: Readonly<Record<string, string>>;
 }
 
 export const frameName = (facing: Facing, pose: Pose) => `${facing}-${pose}`;
@@ -107,15 +120,15 @@ function drawPlaying(
   sway: Sway,
 ) {
   const { rect, box } = createBrush(ctx);
-  box(5, 20, 10, 10, look.shirt);
+  drawTorso(ctx, look, 'down', 20);
   // 화면을 보고 앉아 있어 왼손이 화면 오른쪽에 온다
   for (const [x, pressed] of [
     [2, right],
     [14, left],
   ] as const) {
     const hand = pressed ? 30 : 29;
-    box(x, 21, 4, hand - 18, look.shirt);
-    rect(x + 1, hand, 2, 2, SKIN);
+    box(x, 21, 4, hand - 18, look.skin);
+    rect(x + 1, 22, 2, look.sleeve === 'long' ? 5 : 2, look.top);
   }
   ctx.save();
   ctx.translate(sway, 0);
@@ -142,10 +155,11 @@ function drawFrame(ctx: CanvasRenderingContext2D, look: Look, facing: Facing, po
   const leg = (x: number, bottom: number) => {
     box(x, 22, 5, bottom - 22, look.legs);
     box(x, bottom - 4, 5, 4, look.shoes);
+    rect(x + 1, bottom - 2, 3, 1, look.sole);
   };
   const arm = (x: number, y: number) => {
-    box(x, y, 4, 8, look.shirt);
-    rect(x + 1, y + 5, 2, 2, SKIN);
+    box(x, y, 4, 8, look.skin);
+    rect(x + 1, y + 1, 2, look.sleeve === 'long' ? 4 : 2, look.top);
   };
 
   // 그림자. 옆으로 앉으면 발밑에만 생기고, 정면으로 앉으면 없다
@@ -161,41 +175,88 @@ function drawFrame(ctx: CanvasRenderingContext2D, look: Look, facing: Facing, po
   const up = sitting ? -3 : pose ? 1 : 0;
   const swing = pose === 1 ? 1 : pose === 2 ? -1 : 0;
 
+  const torso = 15 - up;
   if (sitting && facing === 'side') {
-    box(6, 15 - up, 9, 10, look.shirt);
-    rect(7, 22 - up, 7, 2, look.shirtDark);
+    drawTorso(ctx, look, facing, torso);
     // 종아리를 먼저 그리고 허벅지를 이어 붙인다
     box(15, 24, 5, 7, look.legs);
     box(15, 27, 5, 4, look.shoes);
+    rect(16, 29, 3, 1, look.sole);
     box(7, 23, 13, 5, look.skirt ?? look.legs);
+    if (look.pleat) rect(9, 25, 9, 1, look.pleat);
     arm(8, 16 - up);
   } else if (sitting) {
     arm(2, 16 - up);
     arm(14, 16 - up);
-    box(5, 15 - up, 10, 10, look.shirt);
+    drawTorso(ctx, look, facing, torso);
     for (const x of [5, 10]) {
       box(x, 24, 5, 7, look.legs);
       box(x, 27, 5, 4, look.shoes);
+      rect(x + 1, 29, 3, 1, look.sole);
     }
-    if (look.skirt) box(4, 23, 12, 4, look.skirt);
+    if (look.skirt) drawSkirt(ctx, look, 4, 23, 12, 5);
   } else if (facing === 'side') {
     leg(8 - swing * 3, pose === 1 ? 30 : 31);
     leg(8 + swing * 3, pose === 2 ? 30 : 31);
-    if (look.skirt) box(5, 22 - up, 11, 5, look.skirt);
-    box(6, 15 - up, 9, 10, look.shirt);
-    rect(7, 22 - up, 7, 2, look.shirtDark);
+    if (look.skirt) drawSkirt(ctx, look, 5, 22 - up, 11, 7);
+    drawTorso(ctx, look, facing, torso);
     arm(8 - swing * 3, 16 - up);
   } else {
     leg(5, pose === 1 ? 29 : 31);
     leg(10, pose === 2 ? 29 : 31);
-    if (look.skirt) box(4, 22 - up, 12, 5, look.skirt);
+    if (look.skirt) drawSkirt(ctx, look, 4, 22 - up, 12, 7);
     arm(2, 16 - up + swing);
     arm(14, 16 - up - swing);
-    box(5, 15 - up, 10, 10, look.shirt);
-    rect(6, 22 - up, 8, 2, look.shirtDark);
+    drawTorso(ctx, look, facing, torso);
   }
 
   drawHead(ctx, look, facing, 1 - up);
+}
+
+/** y 는 어깨의 높이 */
+function drawTorso(ctx: CanvasRenderingContext2D, look: Look, facing: Facing, y: number) {
+  const { rect, box } = createBrush(ctx);
+  // 치마를 입으면 윗옷을 치마 속에 넣어 짧게 보인다
+  const height = look.skirt ? 9 : 10;
+  if (facing === 'side') {
+    box(6, y, 9, height, look.top);
+    rect(7, y + height - 2, 7, 1, look.topDark);
+    if (look.inner) rect(12, y + 1, 2, height - 2, look.inner);
+    if (look.bag) box(5, y + 5, 6, 6, look.bag);
+    return;
+  }
+
+  box(5, y, 10, height, look.top);
+  rect(6, y + height - 2, 8, 1, look.topDark);
+  const front = facing === 'down';
+  if (front && look.inner) {
+    rect(8, y + 1, 4, height - 2, look.inner);
+    for (const x of [7, 12]) rect(x, y + 1, 1, height - 2, look.topDark);
+  }
+  if (front && look.necklace) {
+    for (const x of [8, 11]) rect(x, y + 3, 1, 1, look.necklace);
+    rect(9, y + 4, 2, 1, look.necklace);
+  }
+  // 끈은 한쪽 어깨에서 반대쪽 허리의 가방으로 내려온다. 뒤에서 보면 반대로 보인다
+  if (look.strap) {
+    for (let i = 0; i < 7; i++) rect(front ? 6 + i : 13 - i, y + 1 + i, 1, 1, look.strap);
+  }
+  if (look.bag) box(front ? 11 : 4, y + 6, 5, 5, look.bag);
+}
+
+function drawSkirt(
+  ctx: CanvasRenderingContext2D,
+  look: Look,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) {
+  const { rect, box } = createBrush(ctx);
+  box(x, y, width, height, look.skirt!);
+  for (let fold = x + 2; fold < x + width - 1; fold += 3) {
+    rect(fold, y + 2, 1, height - 3, look.pleat ?? look.skirt!);
+  }
 }
 
 function drawLying(ctx: CanvasRenderingContext2D, look: Look, name: LyingFrame) {
@@ -230,51 +291,14 @@ function drawHead(
   top: number,
   asleep = false,
 ) {
-  const { rect, box } = createBrush(ctx);
-  box(3, top, 14, 15, facing === 'up' ? look.hair : SKIN);
-  rect(5, top, 10, 1, LINE);
-  rect(4, top + 1, 12, 5, look.hair);
-  rect(6, top + 2, 6, 1, look.hairLight);
-  if (facing === 'down') {
-    rect(4, top + 6, 2, 4, look.hair);
-    rect(14, top + 6, 2, 4, look.hair);
-    rect(8, top + 6, 3, 1, look.hair);
-    if (asleep) {
-      rect(6, top + 9, 3, 1, LINE);
-      rect(11, top + 9, 3, 1, LINE);
-    } else {
-      rect(7, top + 8, 1, 3, LINE);
-      rect(12, top + 8, 1, 3, LINE);
-    }
-    rect(5, top + 11, 2, 1, BLUSH);
-    rect(13, top + 11, 2, 1, BLUSH);
-    rect(9, top + 12, 2, 1, BLUSH);
-  } else if (facing === 'side') {
-    rect(4, top + 6, 6, 7, look.hair);
-    rect(10, top + 6, 2, 2, look.hair);
-    rect(9, top + 9, 2, 2, SKIN);
-    if (asleep) rect(13, top + 9, 2, 1, LINE);
-    else rect(14, top + 8, 1, 3, LINE);
-    rect(12, top + 11, 2, 1, BLUSH);
-  } else {
-    rect(5, top + 12, 10, 1, look.hairLight);
-  }
-
-  if (!look.longHair) return;
-  // 누우면 이불 밖으로 보이는 만큼만 그린다
-  const length = asleep ? 10 : 15;
-  if (facing === 'down') {
-    for (const x of [2, 14]) {
-      box(x, top + 5, 4, length, look.hair);
-      rect(x + 1, top + 8, 1, length - 6, look.hairLight);
-    }
-  } else if (facing === 'side') {
-    box(2, top + 5, 7, length, look.hair);
-    rect(3, top + 5, 5, 2, look.hair);
-    rect(4, top + 8, 1, length - 6, look.hairLight);
-  } else {
-    box(3, top + 4, 14, length + 1, look.hair);
-    rect(4, top + 4, 12, 2, look.hair);
-    for (const x of [6, 12]) rect(x, top + 8, 1, length - 6, look.hairLight);
-  }
+  const rows = look.head[facing];
+  rows.slice(0, asleep ? PILLOW_ROWS : rows.length).forEach((row, y) => {
+    const dots = (asleep && look.asleep[facing]?.[y]) || row;
+    [...dots].forEach((dot, x) => {
+      const color = look.colors[dot];
+      if (!color) return;
+      ctx.fillStyle = color;
+      ctx.fillRect(x, top + y, 1, 1);
+    });
+  });
 }
