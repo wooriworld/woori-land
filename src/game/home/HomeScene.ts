@@ -7,7 +7,7 @@ import { Door } from './Door';
 import { DOOR_STEPS, DOORS } from './doors';
 import { FURNITURE } from './furniture';
 import { drawSwitch, LAMPS, type Lamp } from './lamp';
-import { SOFA_AREA, sofaSeatAt } from './seats';
+import { RESTING_PLACES, seatAt, type RestingPlace } from './seats';
 import { drawStructure, MAP_HEIGHT, MAP_WIDTH } from './structure';
 import { Precipitation } from './Precipitation';
 import { createHomeNavigator, toDots } from './walkArea';
@@ -28,7 +28,7 @@ export class HomeScene extends Scene {
   private dayNight!: DayNight;
   private precipitation!: Precipitation;
   private readonly weather = new SeoulWeather();
-  private sofa!: GameObjects.Image;
+  private readonly restingPlaces = new Map<GameObjects.GameObject, RestingPlace>();
   private readonly switches = new Map<Lamp, GameObjects.Image>();
   /** 켜져 있는 등 */
   private litLamps: readonly Lamp[] = [];
@@ -47,7 +47,11 @@ export class HomeScene extends Scene {
       const image = this.paint(`home-${name}`, bounds, draw)
         .setName(name)
         .setDepth((base ?? bounds[3]) / DOT);
-      if (name === 'sofa') this.sofa = image;
+      const place = RESTING_PLACES.find(({ furniture }) => furniture === name);
+      if (!place) continue;
+      const [x1, y1, x2, y2] = toDots(place.area);
+      this.makeClickable(image, new Geom.Rectangle(x1 - image.x, y1 - image.y, x2 - x1, y2 - y1));
+      this.restingPlaces.set(image, place);
     }
 
     this.doors = DOORS.map(({ name, bounds, base, passage, draw }) => {
@@ -60,11 +64,6 @@ export class HomeScene extends Scene {
       return new Door(this, x, y, steps, toDots(passage)).setName(name).setDepth(base / DOT);
     });
 
-    const [x1, y1, x2, y2] = toDots(SOFA_AREA);
-    this.makeClickable(
-      this.sofa,
-      new Geom.Rectangle(x1 - this.sofa.x, y1 - this.sofa.y, x2 - x1, y2 - y1),
-    );
     for (const lamp of LAMPS) this.createSwitch(lamp);
     this.dayNight = new DayNight(this);
     this.precipitation = new Precipitation(this);
@@ -76,14 +75,15 @@ export class HomeScene extends Scene {
       (pointer: Input.Pointer, targets: GameObjects.GameObject[]) => {
         const point = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
         const lamp = this.switchAt(point, targets);
+        const place = targets.map((target) => this.restingPlaces.get(target)).find(Boolean);
         if (lamp) {
           const { x, y } = lamp.standAt;
           this.player.walkTo({ x: x / DOT, y: y / DOT }, () => {
             this.player.face(lamp.facing);
             this.toggle(lamp);
           });
-        } else if (targets.includes(this.sofa)) {
-          this.player.sitOn(sofaSeatAt(point));
+        } else if (place) {
+          this.player.restOn(seatAt(place, point));
         } else {
           this.player.walkTo(point);
         }

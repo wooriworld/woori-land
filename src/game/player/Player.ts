@@ -5,35 +5,56 @@ import {
   FACINGS,
   FRAME_HEIGHT,
   frameName,
+  LIE_FRAMES,
   PLAYER_TEXTURE,
+  ROLL_FRAMES,
   SIT_FRAME,
+  SIT_FRONT_FRAME,
   type Facing,
 } from './playerTexture';
 
 /** 초당 이동 거리 (도트) */
 const SPEED = 70;
+/** 눕기 전에 걸터앉아 있는 시간 (ms) */
+const LIE_DOWN_DELAY = 450;
+/** 일어날 때 몸을 일으켜 앉아 있는 시간과 오르내릴 때 침대 끝에 걸터앉아 있는 시간 (ms) */
+const SIT_UP_DELAY = 400;
+const EDGE_DELAY = 250;
+/** 앉은 채 침대 끝과 누울 자리 사이를 옮겨 가는 초당 거리 (도트) */
+const SCOOT_SPEED = 45;
+const LIE_KEY = 'player-lie';
+/** 누운 채 굴러서 옮겨 갈 때의 초당 이동 거리 (도트) */
+const ROLL_SPEED = 30;
+const rollKey = (direction: 'down' | 'up') => `player-roll-${direction}`;
 const walkKey = (facing: Facing) => `player-walk-${facing}`;
 
-/** 앉을 수 있는 자리. 좌표는 도트 단위 */
+/** 앉거나 누울 수 있는 자리. 좌표는 도트 단위 */
 export interface Seat {
-  /** 앉았을 때의 발 위치 */
+  /** 앉거나 누웠을 때의 위치. 앉으면 발, 누우면 몸 가운데 */
   at: Position;
-  /** 앉기 전에 서는 곳 */
+  /** 올라가기 전에 서는 곳 */
   standAt: Position;
+  /** 오르내릴 때 걸터앉는 끝자리. 여기서 at 까지는 앉은 채로 오간다 */
+  edge?: Position;
+  pose: 'sit' | 'lie';
+  /** 앉아서 바라보는 방향. 누우면 발이 향하는 방향 */
   facing: 'left' | 'right';
-  /** 앉아 있는 동안의 depth. 가구보다 앞에 보여야 한다 */
+  /** 자리에 있는 동안의 depth. 가구보다 앞에 보여야 한다 */
   depth: number;
 }
 
 /** 발 위치가 곧 (x, y) 인 캐릭터 */
 export class Player extends GameObjects.Sprite {
   private path: Position[] = [];
+  private speed = SPEED;
   private facing: Facing = 'down';
   private onArrive: (() => void) | undefined;
-  /** 앉아 있거나 앉으려고 오르는 중인 자리 */
+  /** 쉬고 있거나 쉬려고 오르는 중인 자리 */
   private seat: Seat | undefined;
   /** 자리에 올라가 있는 동안, 내려올 바닥 위치와 depth */
-  private perch: { floor: Position; depth: number } | undefined;
+  private perch: { floor: Position; edge: Position | undefined; depth: number } | undefined;
+  /** 자세를 잡느라 움직이지 않고 기다릴 남은 시간 (ms) */
+  private pause = 0;
 
   constructor(
     scene: Scene,
@@ -57,33 +78,109 @@ export class Player extends GameObjects.Sprite {
         repeat: -1,
       });
     }
+    if (!scene.anims.exists(LIE_KEY)) {
+      scene.anims.create({
+        key: LIE_KEY,
+        frames: LIE_FRAMES.map((frame) => ({ key: PLAYER_TEXTURE, frame })),
+        frameRate: 0.8,
+        repeat: -1,
+      });
+      for (const direction of ['down', 'up'] as const) {
+        const turn = direction === 'down' ? ROLL_FRAMES : [...ROLL_FRAMES].reverse();
+        scene.anims.create({
+          key: rollKey(direction),
+          frames: [LIE_FRAMES[0], ...turn, LIE_FRAMES[0]].map((frame) => ({
+            key: PLAYER_TEXTURE,
+            frame,
+          })),
+          frameRate: 7,
+        });
+      }
+    }
   }
 
   /** onArrive 는 도착했을 때 한 번 불린다. 도중에 다른 곳으로 가면 불리지 않는다 */
   walkTo(target: Position, onArrive?: () => void) {
+    const { floor, edge } = this.perch ?? {};
+    const lying = this.seat?.pose === 'lie' && !this.isClimbing();
+    // 앉은 채 옮겨 가던 중이면 그대로 침대 끝으로 간다
+    const scooting =
+      edge !== undefined &&
+      (this.seat ? this.path[0] === this.seat.at && this.pause <= 0 : this.path[0] === edge);
+    if (lying) this.sitUp();
+    else if (!scooting) this.pause = 0;
     this.seat = undefined;
-    // 자리에 앉아 있었다면 앞의 바닥으로 먼저 내려온다
-    const floor = this.perch?.floor;
+    // 자리에 올라가 있었다면 앞의 바닥으로 먼저 내려온다
     this.path = this.navigator.findPath(floor ?? this, target);
     if (floor) this.path.unshift(floor);
+    if (edge && (lying || scooting)) this.path.unshift(edge);
     this.onArrive = onArrive;
-    if (this.path.length) this.faceNext();
-    else this.arrive();
+    if (!this.path.length) this.arrive();
+    else if (this.pause <= 0) this.faceNext();
   }
 
-  /** 자리 앞까지 걸어가서 앉는다 */
-  sitOn(seat: Seat) {
+  /** 누운 자리에서 몸을 일으켜 앉는다 */
+  private sitUp() {
+    this.stop();
+    this.setFrame(SIT_FRAME);
+    this.pause = SIT_UP_DELAY;
+  }
+
+  /** 자리로 올라가는 중인지. 누운 채 구르는 중은 아니다 */
+  private isClimbing() {
+    return this.path.length > 0 && this.speed !== ROLL_SPEED;
+  }
+
+  /** 자리 앞까지 걸어가서 앉거나 눕는다 */
+  restOn(seat: Seat) {
     if (this.seat === seat) return;
+    if (this.seat?.pose === 'lie' && this.seat.standAt === seat.standAt) {
+      this.moveOver(seat);
+      return;
+    }
+    // 일어나 침대 끝으로 가던 중이면 바닥까지 내려가지 않고 돌아간다
+    const edge = this.perch?.edge;
+    if (edge && !this.seat && edge === seat.edge && this.path[0] === edge) {
+      this.seat = seat;
+      this.path = [seat.at];
+      this.onArrive = () => this.settle(seat);
+      if (this.pause <= 0) this.faceNext();
+      return;
+    }
     this.walkTo(seat.standAt, () => {
       this.seat = seat;
-      this.perch = { floor: { x: this.x, y: this.y }, depth: seat.depth };
-      this.path = [seat.at];
-      this.onArrive = () => {
-        this.face(seat.facing);
-        this.setFrame(SIT_FRAME);
-      };
+      this.perch = { floor: { x: this.x, y: this.y }, edge: seat.edge, depth: seat.depth };
+      this.path = seat.edge ? [seat.edge, seat.at] : [seat.at];
+      this.onArrive = () => this.settle(seat);
       this.faceNext();
     });
+  }
+
+  /** 자리에 앉는다. 누울 자리면 잠시 뒤 눕는다 */
+  private settle(seat: Seat) {
+    this.face(seat.facing);
+    this.setFrame(SIT_FRAME);
+    if (seat.pose === 'lie') this.play({ key: LIE_KEY, delay: LIE_DOWN_DELAY });
+  }
+
+  /** 침대에서 내려오지 않고 옆자리로 옮겨 눕는다 */
+  private moveOver(seat: Seat) {
+    const climbing = this.isClimbing();
+    this.seat = seat;
+    // 아직 올라가는 중이면 마지막 목적지만 바꾼다
+    if (climbing) {
+      this.path[this.path.length - 1] = seat.at;
+      this.onArrive = () => this.settle(seat);
+      if (this.pause <= 0) this.faceNext();
+      return;
+    }
+    this.path = [seat.at];
+    this.speed = ROLL_SPEED;
+    this.play(rollKey(seat.at.y > this.y ? 'down' : 'up'));
+    this.onArrive = () => {
+      this.face(seat.facing);
+      this.play(LIE_KEY);
+    };
   }
 
   /** 제자리에서 바라보는 방향만 바꾼다 */
@@ -118,8 +215,13 @@ export class Player extends GameObjects.Sprite {
   /** 씬의 update 에서 매 프레임 호출한다 */
   walk(delta: number) {
     if (!this.path.length) return;
+    if (this.pause > 0) {
+      this.pause -= delta;
+      if (this.pause <= 0) this.faceNext();
+      return;
+    }
 
-    let distance = (SPEED * delta) / 1000;
+    let distance = (this.speed * delta) / 1000;
     let next = this.path[0];
     while (next && distance > 0) {
       const remaining = Math.hypot(next.x - this.x, next.y - this.y);
@@ -130,10 +232,15 @@ export class Player extends GameObjects.Sprite {
       }
       this.setPosition(next.x, next.y);
       distance -= remaining;
-      this.path.shift();
-      // 자리에서 바닥으로 내려왔다
-      if (!this.seat) this.perch = undefined;
+      const reached = this.path.shift();
       next = this.path[0];
+      if (reached === this.perch?.edge) {
+        this.sitFront();
+        this.pause = EDGE_DELAY;
+        break;
+      }
+      // 자리에서 바닥으로 내려왔다
+      if (reached === this.perch?.floor) this.perch = undefined;
       if (next) this.faceNext();
     }
 
@@ -148,9 +255,16 @@ export class Player extends GameObjects.Sprite {
     onArrive?.();
   }
 
-  /** 다음 지점을 바라보며 걷는다 */
+  /** 다음 지점을 바라보며 걷는다. 침대 끝과 누울 자리 사이는 앉은 채로 간다 */
   private faceNext() {
     const next = this.path[0]!;
+    const edge = this.perch?.edge;
+    if (edge && next === (this.seat ? this.seat.at : edge)) {
+      this.speed = SCOOT_SPEED;
+      this.sitFront();
+      return;
+    }
+    this.speed = SPEED;
     const dx = next.x - this.x;
     const dy = next.y - this.y;
     if (dx || dy) {
@@ -163,6 +277,11 @@ export class Player extends GameObjects.Sprite {
       }
     }
     this.play(walkKey(this.facing), true);
+  }
+
+  private sitFront() {
+    this.stop();
+    this.setFlipX(false).setFrame(SIT_FRONT_FRAME);
   }
 
   private stand() {

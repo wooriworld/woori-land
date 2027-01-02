@@ -26,33 +26,56 @@ export const frameName = (facing: Facing, pose: Pose) => `${facing}-${pose}`;
 
 /** 오른쪽을 보고 앉은 모습 */
 export const SIT_FRAME = 'sit';
+/** 정면을 보고 앉은 모습 */
+export const SIT_FRONT_FRAME = 'sit-front';
+
+/** 이불을 덮고 누운 모습. 발이 오른쪽을 향하며, 숨을 쉬듯 번갈아 보여 준다 */
+export const LIE_FRAMES = ['lie-0', 'lie-1'] as const;
+const LIE_WIDTH = 46;
+
+/** 누운 채 화면 아래로 구를 때 차례로 보이는 모습. 위로 구를 때는 거꾸로 쓴다 */
+export const ROLL_FRAMES = ['roll-down', 'roll-back', 'roll-up'] as const;
+type LyingFrame = (typeof LIE_FRAMES)[number] | (typeof ROLL_FRAMES)[number];
+const LYING_FRAMES: readonly LyingFrame[] = [...LIE_FRAMES, ...ROLL_FRAMES];
 
 export function createPlayerTexture(scene: Scene) {
   if (scene.textures.exists(PLAYER_TEXTURE)) return;
   const texture = scene.textures.createCanvas(
     PLAYER_TEXTURE,
     FRAME_WIDTH * POSES.length,
-    FRAME_HEIGHT * (FACINGS.length + 1),
+    FRAME_HEIGHT * (FACINGS.length + 1 + LYING_FRAMES.length),
   );
   if (!texture) throw new Error('캐릭터 텍스처를 만들 수 없습니다');
 
-  const add = (name: string, col: number, row: number, facing: Facing, pose: Pose | 'sit') => {
+  const add = (
+    name: string,
+    col: number,
+    row: number,
+    draw: (ctx: CanvasRenderingContext2D) => void,
+    width = FRAME_WIDTH,
+  ) => {
     const x = col * FRAME_WIDTH;
     const y = row * FRAME_HEIGHT;
     texture.context.save();
     texture.context.translate(x, y);
-    drawFrame(texture.context, facing, pose);
+    draw(texture.context);
     texture.context.restore();
-    texture.add(name, 0, x, y, FRAME_WIDTH, FRAME_HEIGHT);
+    texture.add(name, 0, x, y, width, FRAME_HEIGHT);
   };
   FACINGS.forEach((facing, row) => {
-    POSES.forEach((pose, col) => add(frameName(facing, pose), col, row, facing, pose));
+    POSES.forEach((pose, col) => {
+      add(frameName(facing, pose), col, row, (ctx) => drawFrame(ctx, facing, pose));
+    });
   });
-  add(SIT_FRAME, 0, FACINGS.length, 'side', 'sit');
+  add(SIT_FRAME, 0, FACINGS.length, (ctx) => drawFrame(ctx, 'side', 'sit'));
+  add(SIT_FRONT_FRAME, 1, FACINGS.length, (ctx) => drawFrame(ctx, 'down', 'sit'));
+  LYING_FRAMES.forEach((name, i) => {
+    add(name, 0, FACINGS.length + 1 + i, (ctx) => drawLying(ctx, name), LIE_WIDTH);
+  });
   texture.refresh();
 }
 
-function drawFrame(ctx: CanvasRenderingContext2D, facing: Facing, pose: Pose | 'sit') {
+function createBrush(ctx: CanvasRenderingContext2D) {
   const rect = (x: number, y: number, w: number, h: number, color: string) => {
     ctx.fillStyle = color;
     ctx.fillRect(x, y, w, h);
@@ -63,6 +86,11 @@ function drawFrame(ctx: CanvasRenderingContext2D, facing: Facing, pose: Pose | '
     rect(x, y + 1, w, h - 2, LINE);
     rect(x + 1, y + 1, w - 2, h - 2, fill);
   };
+  return { rect, box };
+}
+
+function drawFrame(ctx: CanvasRenderingContext2D, facing: Facing, pose: Pose | 'sit') {
+  const { rect, box } = createBrush(ctx);
   const leg = (x: number, bottom: number) => {
     box(x, 22, 5, bottom - 22, PANTS);
     box(x, bottom - 4, 5, 4, SHOES);
@@ -72,10 +100,10 @@ function drawFrame(ctx: CanvasRenderingContext2D, facing: Facing, pose: Pose | '
     rect(x + 1, y + 5, 2, 2, SKIN);
   };
 
-  // 그림자. 앉으면 발밑에만 생긴다
+  // 그림자. 옆으로 앉으면 발밑에만 생기고, 정면으로 앉으면 없다
   const sitting = pose === 'sit';
   if (sitting) {
-    rect(14, 30, 6, 2, 'rgba(70, 40, 20, 0.25)');
+    if (facing === 'side') rect(14, 30, 6, 2, 'rgba(70, 40, 20, 0.25)');
   } else {
     rect(4, 29, 12, 4, 'rgba(70, 40, 20, 0.25)');
     rect(2, 30, 16, 2, 'rgba(70, 40, 20, 0.25)');
@@ -85,7 +113,7 @@ function drawFrame(ctx: CanvasRenderingContext2D, facing: Facing, pose: Pose | '
   const up = sitting ? -3 : pose ? 1 : 0;
   const swing = pose === 1 ? 1 : pose === 2 ? -1 : 0;
 
-  if (sitting) {
+  if (sitting && facing === 'side') {
     box(6, 15 - up, 9, 10, SHIRT);
     rect(7, 22 - up, 7, 2, SHIRT_DARK);
     // 종아리를 먼저 그리고 허벅지를 이어 붙인다
@@ -93,6 +121,14 @@ function drawFrame(ctx: CanvasRenderingContext2D, facing: Facing, pose: Pose | '
     box(15, 27, 5, 4, SHOES);
     box(7, 23, 13, 5, PANTS);
     arm(8, 16 - up);
+  } else if (sitting) {
+    arm(2, 16 - up);
+    arm(14, 16 - up);
+    box(5, 15 - up, 10, 10, SHIRT);
+    for (const x of [5, 10]) {
+      box(x, 24, 5, 7, PANTS);
+      box(x, 27, 5, 4, SHOES);
+    }
   } else if (facing === 'side') {
     leg(8 - swing * 3, pose === 1 ? 30 : 31);
     leg(8 + swing * 3, pose === 2 ? 30 : 31);
@@ -108,8 +144,36 @@ function drawFrame(ctx: CanvasRenderingContext2D, facing: Facing, pose: Pose | '
     rect(6, 22 - up, 8, 2, SHIRT_DARK);
   }
 
-  // 머리
-  const top = 1 - up;
+  drawHead(ctx, facing, 1 - up);
+}
+
+function drawLying(ctx: CanvasRenderingContext2D, name: LyingFrame) {
+  // 머리를 정수리가 왼쪽으로 가도록 눕힌다. 옆얼굴은 위를 보며, 뒤집으면 아래를 본다
+  ctx.save();
+  if (name === 'roll-down') ctx.transform(0, 1, 1, 0, -1, 11);
+  else ctx.transform(0, -1, 1, 0, -1, 31);
+  const facing = name === 'roll-back' ? 'up' : name.startsWith('roll') ? 'side' : 'down';
+  drawHead(ctx, facing, 1, true);
+  ctx.restore();
+
+  // 몸은 이불에 덮여 불룩한 모양만 보인다
+  const { rect } = createBrush(ctx);
+  // 숨을 들이쉬거나 등을 보일 때는 이불이 한 도트 부푼다
+  const top = name === 'lie-1' || name === 'roll-back' ? 13 : 14;
+  const edge = 'rgba(150, 100, 75, 0.45)';
+  const end = LIE_WIDTH - 1;
+  rect(16, top, end - 18, 1, edge);
+  rect(end - 2, top + 1, 2, 1, edge);
+  rect(end, top + 2, 1, 26 - top, edge);
+  rect(end - 2, 28, 2, 1, edge);
+  rect(16, 29, end - 18, 1, edge);
+  rect(16, top + 1, end - 18, 2, 'rgba(255, 255, 255, 0.6)');
+  rect(16, 26, end - 17, 2, 'rgba(150, 100, 75, 0.2)');
+  rect(16, 28, end - 18, 1, 'rgba(150, 100, 75, 0.3)');
+}
+
+function drawHead(ctx: CanvasRenderingContext2D, facing: Facing, top: number, asleep = false) {
+  const { rect, box } = createBrush(ctx);
   box(3, top, 14, 15, facing === 'up' ? HAIR : SKIN);
   rect(5, top, 10, 1, LINE);
   rect(4, top + 1, 12, 5, HAIR);
@@ -118,8 +182,13 @@ function drawFrame(ctx: CanvasRenderingContext2D, facing: Facing, pose: Pose | '
     rect(4, top + 6, 2, 4, HAIR);
     rect(14, top + 6, 2, 4, HAIR);
     rect(8, top + 6, 3, 1, HAIR);
-    rect(7, top + 8, 1, 3, LINE);
-    rect(12, top + 8, 1, 3, LINE);
+    if (asleep) {
+      rect(6, top + 9, 3, 1, LINE);
+      rect(11, top + 9, 3, 1, LINE);
+    } else {
+      rect(7, top + 8, 1, 3, LINE);
+      rect(12, top + 8, 1, 3, LINE);
+    }
     rect(5, top + 11, 2, 1, BLUSH);
     rect(13, top + 11, 2, 1, BLUSH);
     rect(9, top + 12, 2, 1, BLUSH);
@@ -127,7 +196,8 @@ function drawFrame(ctx: CanvasRenderingContext2D, facing: Facing, pose: Pose | '
     rect(4, top + 6, 6, 7, HAIR);
     rect(10, top + 6, 2, 2, HAIR);
     rect(9, top + 9, 2, 2, SKIN);
-    rect(14, top + 8, 1, 3, LINE);
+    if (asleep) rect(13, top + 9, 2, 1, LINE);
+    else rect(14, top + 8, 1, 3, LINE);
     rect(12, top + 11, 2, 1, BLUSH);
   } else {
     rect(5, top + 12, 10, 1, HAIR_LIGHT);
