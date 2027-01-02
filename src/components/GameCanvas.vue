@@ -4,6 +4,7 @@
     <div v-if="menu" class="menu" role="menu" :style="menu">
       <button type="button" role="menuitem" @click="choose('kiss')">Kiss</button>
       <button type="button" role="menuitem" @click="choose('hug')">Hug</button>
+      <button type="button" role="menuitem" @click="choose('sleep')">Let's sleep</button>
     </div>
   </div>
 </template>
@@ -12,8 +13,14 @@
 import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import type { Game } from 'phaser';
 import { createGame } from '@/game/createGame';
-import { CONTROLLED, EMBRACE, MENU, MUTED, type MenuPosition } from '@/game/home/HomeScene';
-import type { EmbraceStyle } from '@/game/player/playerTexture';
+import {
+  CHOOSE,
+  CONTROLLED,
+  MENU,
+  MUTED,
+  type MenuChoice,
+  type MenuPosition,
+} from '@/game/home/HomeScene';
 
 const props = defineProps<{
   /** 클릭으로 조종할 캐릭터의 ID. 없으면 모두 스스로 생활한다 */
@@ -38,13 +45,14 @@ function placeMenu(position: MenuPosition | undefined) {
   const canvas = game.canvas.getBoundingClientRect();
   const parent = container.value.getBoundingClientRect();
   menu.value = {
-    left: `${canvas.left - parent.left + position.x * canvas.width}px`,
+    // 가장자리에서도 메뉴가 잘리지 않게 한다
+    left: `clamp(110px, ${canvas.left - parent.left + position.x * canvas.width}px, calc(100% - 110px))`,
     top: `${canvas.top - parent.top + position.y * canvas.height}px`,
   };
 }
 
-function choose(style: EmbraceStyle) {
-  game?.events.emit(EMBRACE, style);
+function choose(choice: MenuChoice) {
+  game?.events.emit(CHOOSE, choice);
 }
 
 onMounted(() => {

@@ -33,7 +33,8 @@ export const MUTED = 'muted';
 
 /** game.events 로 주고받는 이벤트. 상대 캐릭터의 메뉴를 띄울 위치와, 메뉴에서 고른 것 */
 export const MENU = 'menu';
-export const EMBRACE = 'embrace';
+export const CHOOSE = 'choose';
+export type MenuChoice = EmbraceStyle | 'sleep';
 /** 화면 너비와 높이에 대한 비율 */
 export type MenuPosition = Position;
 
@@ -142,9 +143,9 @@ export class HomeScene extends Scene {
       interval: 380,
       spread: 4,
     });
-    const embrace = (style: EmbraceStyle) => this.startEmbrace(style);
-    this.game.events.on(EMBRACE, embrace);
-    this.events.once(Scenes.Events.DESTROY, () => this.game.events.off(EMBRACE, embrace));
+    const choose = (choice: MenuChoice) => this.choose(choice);
+    this.game.events.on(CHOOSE, choose);
+    this.events.once(Scenes.Events.DESTROY, () => this.game.events.off(CHOOSE, choose));
     // 누를 수 있는 영역이 겹치는 스위치를 모두 받아 가까운 쪽을 고른다
     this.input.setTopOnly(false);
     this.input.on(
@@ -177,13 +178,18 @@ export class HomeScene extends Scene {
     this.room.sendAction(resident.id, action);
   }
 
-  /** 메뉴를 띄운 상대와 뽀뽀하거나 포옹한다 */
-  private startEmbrace(style: EmbraceStyle) {
+  /** 메뉴를 띄운 상대와 고른 일을 함께 한다 */
+  private choose(choice: MenuChoice) {
     const { controlled, picked } = this;
     this.picked = undefined;
     if (!controlled || !picked) return;
+    if (choice === 'sleep') {
+      this.start(controlled, { kind: 'sleep', partner: picked.id });
+      return;
+    }
     const spots = findMeeting(this.navigator, controlled.player.ground, picked.player.ground);
-    if (spots) this.start(controlled, { kind: 'embrace', style, partner: picked.id, spots });
+    if (spots)
+      this.start(controlled, { kind: 'embrace', style: choice, partner: picked.id, spots });
   }
 
   private stopEmbrace() {
@@ -194,6 +200,15 @@ export class HomeScene extends Scene {
   private perform(resident: Resident, action: Action, turn: string) {
     const { player } = resident;
     if (this.embrace?.involves(player)) this.stopEmbrace();
+    if (action.kind === 'sleep') {
+      const partner = this.residents.find(({ id }) => id === action.partner);
+      if (!partner || partner === resident) return;
+      for (const one of [resident, partner]) {
+        const seat = CHARACTERS.find(({ id }) => id === one.id)!.bedSeat;
+        this.perform(one, { kind: 'rest', furniture: 'bed', seat, together: true }, turn);
+      }
+      return;
+    }
     if (action.kind === 'embrace') {
       const partner = this.residents.find(({ id }) => id === action.partner);
       if (!partner || partner === resident) return;
@@ -429,7 +444,7 @@ export class HomeScene extends Scene {
     if (tended && !resident.tended) brain.takeOver();
     resident.tended = tended;
     if (!tended) return;
-    if (this.embrace?.involves(player)) {
+    if (this.embrace?.involves(player) || this.isSleepingWithPlayer(resident)) {
       brain.takeOver();
       return;
     }
@@ -440,6 +455,17 @@ export class HomeScene extends Scene {
     );
     if (clash) brain.wander();
     else brain.update(delta);
+  }
+
+  /** 누군가 조종하는 상대와 함께 자는 중인지. 상대가 일어날 때까지 같이 잔다 */
+  private isSleepingWithPlayer(resident: Resident) {
+    const isTogether = ({ action }: Resident) => action?.kind === 'rest' && action.together;
+    return (
+      isTogether(resident) &&
+      this.residents.some(
+        (other) => other !== resident && isTogether(other) && this.room.isControlled(other.id),
+      )
+    );
   }
 
   /** 조종하는 캐릭터와 소리 설정을 따른다 */

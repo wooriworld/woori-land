@@ -8,6 +8,8 @@ export interface Character {
   /** 처음 서 있는 곳. 참고 이미지 좌표 기준 */
   start: { x: number; y: number };
   look: Look;
+  /** 함께 잘 때 눕는 침대 자리. 0 은 화면 위쪽, 1 은 아래쪽 */
+  bedSeat: number;
 }
 
 export const CHARACTERS: readonly Character[] = [
@@ -16,12 +18,14 @@ export const CHARACTERS: readonly Character[] = [
     user: 'michael',
     start: { x: 560, y: 700 },
     look: MAN,
+    bedSeat: 1,
   },
   {
     id: 'girl',
     user: 'woori',
     start: { x: 1120, y: 620 },
     look: WOMAN,
+    bedSeat: 0,
   },
 ];
 
