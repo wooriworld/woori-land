@@ -25,7 +25,7 @@ quasar dev
 insert into public.accounts (login_id, character) values ('<남자 ID>', 'boy'), ('<여자 ID>', 'girl');
 ```
 
-`.env.example` 을 `.env` 로 복사해 값을 적고, 배포용으로는 같은 이름의 GitHub Actions 변수(Variables)를 만든다.
+프로젝트 루트의 `.env` 에 적고, 배포용으로는 같은 이름의 GitHub Actions 변수(Variables)를 만든다.
 
 ```bash
 QCLI_SUPABASE_URL=https://<project>.supabase.co
