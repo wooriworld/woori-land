@@ -10,6 +10,8 @@ export interface Character {
   look: Look;
   /** 함께 잘 때 눕는 침대 자리. 0 은 화면 위쪽, 1 은 아래쪽 */
   bedSeat: number;
+  /** 피아노를 칠 줄 아는지 */
+  playsPiano: boolean;
 }
 
 export const CHARACTERS: readonly Character[] = [
@@ -19,6 +21,7 @@ export const CHARACTERS: readonly Character[] = [
     start: { x: 560, y: 700 },
     look: MAN,
     bedSeat: 1,
+    playsPiano: false,
   },
   {
     id: 'girl',
@@ -26,6 +29,7 @@ export const CHARACTERS: readonly Character[] = [
     start: { x: 1120, y: 620 },
     look: WOMAN,
     bedSeat: 0,
+    playsPiano: true,
   },
 ];
 

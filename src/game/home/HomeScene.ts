@@ -310,6 +310,7 @@ export class HomeScene extends Scene {
       brain: new Brain(
         player,
         players.filter((other) => other !== player),
+        CHARACTERS[i]!.playsPiano,
         (action) => this.start(this.residents[i]!, action),
       ),
       action: null,
@@ -339,6 +340,12 @@ export class HomeScene extends Scene {
   private rest(resident: Resident, place: RestingPlace, point: Position) {
     const seat = seatAt(place, point);
     const seats = seatsOf(place);
+    const character = CHARACTERS.find(({ id }) => id === resident.id);
+    if (seat.pose === 'play' && !character?.playsPiano) {
+      // 피아노를 칠 줄 모르면 앞에 가서 보기만 한다
+      this.start(resident, { kind: 'walk', to: seat.standAt, facing: 'down' });
+      return;
+    }
     const occupant = this.residents.find(
       (other) => other !== resident && other.player.claimedSeat === seat,
     );

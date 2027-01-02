@@ -57,6 +57,7 @@ export class Brain {
   constructor(
     private readonly player: Player,
     private readonly others: readonly Player[],
+    private readonly playsPiano: boolean,
     private readonly act: (action: Action) => void,
   ) {}
 
@@ -102,8 +103,9 @@ export class Brain {
     this.wander();
   }
 
-  /** 아무도 쓰지 않는 자리인지. 방금까지 쓰던 자리도 다시 고르지 않는다 */
+  /** 쓸 줄 알고 아무도 쓰지 않는 자리인지. 방금까지 쓰던 자리도 다시 고르지 않는다 */
   private isFree(seat: Seat) {
+    if (seat.pose === 'play' && !this.playsPiano) return false;
     return [this.player, ...this.others].every(({ claimedSeat }) => claimedSeat !== seat);
   }
 }
