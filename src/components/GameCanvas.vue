@@ -6,14 +6,13 @@
 import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
 import type { Game } from 'phaser';
 import { createGame } from '@/game/createGame';
-import { CONTROLLED, LOGIN_NEEDED, MUTED } from '@/game/home/HomeScene';
+import { CONTROLLED, MUTED } from '@/game/home/HomeScene';
 
 const props = defineProps<{
   /** 클릭으로 조종할 캐릭터의 ID. 없으면 모두 스스로 생활한다 */
   controlled: string | undefined;
   muted: boolean;
 }>();
-const emit = defineEmits<{ loginNeeded: [] }>();
 
 const container = useTemplateRef<HTMLDivElement>('container');
 let game: Game | undefined;
@@ -25,7 +24,6 @@ function applyProps() {
 onMounted(() => {
   if (!container.value) return;
   game = createGame(container.value);
-  game.events.on(LOGIN_NEEDED, () => emit('loginNeeded'));
   applyProps();
 });
 watch(props, applyProps);

@@ -10,7 +10,7 @@ const STATE_INTERVAL = 10_000;
 /** 접속자가 자신에 대해 알리는 정보 */
 interface Peer {
   key: string;
-  /** 로그인한 캐릭터의 ID */
+  /** 조종하는 캐릭터의 ID */
   id: string | null;
   /** 들어온 순서를 정하는 시각. 먼저 있던 사람보다 항상 크다 */
   since: number;
@@ -53,13 +53,13 @@ export class Room {
       });
   }
 
-  /** 로그인한 캐릭터를 알린다 */
+  /** 조종하는 캐릭터를 알린다 */
   identify(id: string | undefined) {
     this.me.id = id ?? null;
     this.announce();
   }
 
-  /** 누군가 로그인해서 조종하는 캐릭터인지 */
+  /** 누군가 조종하는 캐릭터인지 */
   isControlled(id: string) {
     return this.peers.some((peer) => peer.id === id);
   }

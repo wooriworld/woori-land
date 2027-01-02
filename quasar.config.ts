@@ -2,6 +2,24 @@
 // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file
 
 import { defineConfig } from '#q-app';
+import type { Plugin } from 'vite';
+
+/** 개발 서버에 user 없이 들어오면 여자 캐릭터를 조종하는 링크로 넘긴다 */
+const openAsWoori: Plugin = {
+  name: 'open-as-woori',
+  apply: 'serve',
+  configureServer(server) {
+    server.middlewares.use((req, res, next) => {
+      const { pathname, searchParams } = new URL(req.url ?? '/', 'http://localhost');
+      if (pathname !== '/' || searchParams.has('user')) {
+        next();
+        return;
+      }
+      searchParams.set('user', 'woori');
+      res.writeHead(302, { Location: `/?${searchParams.toString()}` }).end();
+    });
+  },
+};
 
 export default defineConfig((ctx) => {
   return {
@@ -75,6 +93,7 @@ export default defineConfig((ctx) => {
           },
           { server: false },
         ],
+        openAsWoori,
       ],
     },
 

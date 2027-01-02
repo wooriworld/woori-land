@@ -28,8 +28,6 @@ export const VIEW_HEIGHT = (MAP_HEIGHT / DOT) * ZOOM;
 /** 게임 registry 의 키. 조종하는 캐릭터의 ID 와 소리를 껐는지 */
 export const CONTROLLED = 'controlled';
 export const MUTED = 'muted';
-/** 로그인하지 않고 집 안을 눌렀을 때 game.events 로 알린다 */
-export const LOGIN_NEEDED = 'login-needed';
 
 /** 조종하는 캐릭터 머리 위의 표시 */
 const MARKER = ['#######', '#ooooo#', '.#ooo#.', '..#o#..', '...#...'];
@@ -55,7 +53,7 @@ const SWAY_INTERVAL = 600;
 
 export class HomeScene extends Scene {
   private residents: readonly Resident[] = [];
-  /** 로그인해서 조종하는 캐릭터 */
+  /** 이 화면에서 조종하는 캐릭터 */
   private controlled: Resident | undefined;
   private marker!: GameObjects.Image;
   private room!: Room;
@@ -115,10 +113,7 @@ export class HomeScene extends Scene {
       Input.Events.POINTER_DOWN,
       (pointer: Input.Pointer, targets: GameObjects.GameObject[]) => {
         const resident = this.controlled;
-        if (!resident) {
-          this.game.events.emit(LOGIN_NEEDED);
-          return;
-        }
+        if (!resident) return;
         const point = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
         const lamp = this.switchAt(point, targets);
         const place = targets.map((target) => this.restingPlaces.get(target)).find(Boolean);
@@ -359,7 +354,7 @@ export class HomeScene extends Scene {
     else brain.update(delta);
   }
 
-  /** 로그인한 캐릭터와 소리 설정을 따른다 */
+  /** 조종하는 캐릭터와 소리 설정을 따른다 */
   private applySettings() {
     const id: unknown = this.registry.get(CONTROLLED);
     if (this.controlled?.id !== id) {

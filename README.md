@@ -13,18 +13,14 @@ pnpm install
 quasar dev
 ```
 
-### Supabase (로그인과 함께 접속하기)
+### 캐릭터 조종하기
 
-`accounts` 테이블에 있는 ID 로 로그인하고, Realtime 으로 접속한 사람들의 캐릭터와 조명을 맞춘다.
-설정이 없으면 혼자 있는 것처럼 동작하며, 개발 서버에서는 `boy` 와 `girl` 로 로그인할 수 있다.
+링크 뒤에 `?user=michael` (남자) 이나 `?user=woori` (여자) 를 붙이면 그 캐릭터를 조종한다.
+이름은 `src/game/player/characters.ts` 에 있다. 조종하는 사람이 없는 캐릭터는 스스로 생활한다.
 
-1. SQL Editor 에서 `supabase/migrations` 의 SQL 을 실행한다.
-2. 로그인할 ID 를 소문자로 넣는다. 저장소가 공개되므로 실제 ID 는 코드에 적지 않는다.
+### 함께 접속하기 (Supabase Realtime)
 
-```sql
-insert into public.accounts (login_id, character) values ('<남자 ID>', 'boy'), ('<여자 ID>', 'girl');
-```
-
+접속한 사람들의 캐릭터와 조명을 맞춘다. 테이블은 쓰지 않으며, 설정이 없으면 혼자 있는 것처럼 동작한다.
 프로젝트 루트의 `.env` 에 적고, 배포용으로는 같은 이름의 GitHub Actions 변수(Variables)를 만든다.
 
 ```bash

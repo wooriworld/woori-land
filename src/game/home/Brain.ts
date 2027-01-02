@@ -49,7 +49,7 @@ function isNight() {
   return hour >= 23 || hour < 7;
 }
 
-/** 로그인하지 않은 캐릭터가 스스로 할 일을 고르게 한다 */
+/** 조종하는 사람이 없는 캐릭터가 스스로 할 일을 고르게 한다 */
 export class Brain {
   /** 지금 하는 일을 마치기까지 남은 시간 (ms) */
   private remaining = between([1, 3]) * SECOND;
